@@ -3,9 +3,11 @@
 //
 //   node tests/e2e/krillion.mjs           HEADED=1 to watch
 //
-// 1. "Play krillion.io by itself" on: each prompt is played as it opens, without any shortcut; a
-//    rejected guess is followed by the next, a spelling fix is confirmed, and no guess is repeated.
-// 2. The setting off: the shortcut only types the best guess and sends nothing.
+// 1. "Play by itself" on: a prompt is played as it opens, without any shortcut; a rejected guess is
+//    followed by the next, a spelling fix is confirmed; it then stays on the result.
+// 2. "Play the whole dive" on as well: after BEGIN everything runs by itself to the end, including a
+//    prompt that needs more guesses than the first batch and one that runs out of time. No repeats.
+// 3. Both off: the shortcut only types the best guess and sends nothing.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -52,41 +54,50 @@ const until = async (page, fn, ms) => {
 try {
   const target = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 20000 });
   const worker = await target.worker();
-  const settings = (auto) => worker.evaluate((s) => chrome.storage.local.set({ settings: s }), {
+  const settings = (auto, whole = false) => worker.evaluate((s) => chrome.storage.local.set({ settings: s }), {
     apiKey: 'test-key',
     baseUrl: `http://127.0.0.1:${MOCK}`,
     webSearch: false,
     indicator: 'minimal',
     autoKrillion: auto,
+    krillionWholeDive: whole,
   });
 
-  // ---- 1. playing by itself ----
-  await settings(true);
+  // ---- 1. playing by itself, one prompt at a time ----
+  await settings(true, false);
   await new Promise((r) => setTimeout(r, 500)); // the watcher is registered on the settings change
   let page = await browser.newPage();
-  await page.goto(URL_, { waitUntil: 'load' });
+  await page.goto(URL_ + '?t=15', { waitUntil: 'load' });
   await page.bringToFront();
   await page.click('#go');
   const one = await until(page, () => document.body.dataset.landed1, 15000);
   const d1 = await page.evaluate(() => ({ ...document.body.dataset }));
   check('prompt 1 played by itself', one && d1.landed1 === 'Oolong', `sent ${d1.sent1}`);
   check('rejection followed at once, correction confirmed', d1.sent1 === 'Kuding|Olong|Oolong');
-  if (!one) {
-    console.log('  url', page.url(), 'phase', await page.evaluate(() => document.querySelector('.ds-root').dataset.phase));
-    console.log('  scripts', JSON.stringify(await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())));
-    console.log('  model calls', mock.log.length, JSON.stringify(mock.log.at(-1)?.reply ?? null));
-    throw new Error('prompt 1 was not played');
-  }
-
-  await page.click('#go'); // DESCEND stays with the user
-  const two = await until(page, () => document.body.dataset.landed2, 15000);
-  const d2 = await page.evaluate(() => ({ ...document.body.dataset }));
-  check('prompt 2 played by itself', two && d2.landed2 === 'Stinking Bishop', `sent ${d2.sent2}`);
-  const tried = mock.log.filter((l) => /^Prompt: /m.test(l.text)).length;
-  check('one model call per prompt', tried === 2, `${tried} calls`);
+  if (!one) throw new Error('prompt 1 was not played');
+  await new Promise((r) => setTimeout(r, 3500));
+  const stayed = await page.evaluate(() => document.querySelector('.ds-root').dataset.phase);
+  check('without "whole dive" it stays on the result', stayed === 'feedback');
   await page.close();
 
-  // ---- 2. setting off: type only ----
+  // ---- 2. the whole dive: only BEGIN is pressed ----
+  await settings(true, true);
+  await worker.evaluate(() => chrome.storage.session.clear());
+  await new Promise((r) => setTimeout(r, 500));
+  page = await browser.newPage();
+  await page.goto(URL_ + '?t=15', { waitUntil: 'load' });
+  await page.bringToFront();
+  await page.click('#go');
+  const done = await until(page, () => document.body.dataset.done, 90000);
+  const d = await page.evaluate(() => ({ ...document.body.dataset }));
+  check('whole dive played to the end with one press', done, JSON.stringify(d).slice(0, 160));
+  check('prompts 1-3 landed', d.landed1 === 'Oolong' && d.landed2 === 'Stinking Bishop' && d.landed3 === 'Hoatzin', `bird: ${d.sent3}`);
+  check('prompt 4 ran out of time and the dive went on', d.timeout4 === 'true');
+  const all = [d.sent1, d.sent2, d.sent3, d.sent4].join('|').split('|').map((x) => x.toLowerCase());
+  check('no guess sent twice', new Set(all).size === all.length);
+  await page.close();
+
+  // ---- 3. setting off: type only ----
   await settings(false);
   // Same prompts again: the memory of round 1 would (rightly) say it already landed.
   await worker.evaluate(() => chrome.storage.session.clear());

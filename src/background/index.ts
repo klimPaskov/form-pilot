@@ -14,6 +14,7 @@ import { loadSettings, saveSettings } from '../shared/settings';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, Settings, StatusState } from '../shared/types';
 import type { Tried } from '../ai/guess-prompt';
 import { agentSummary, runAgent, type AgentReport } from './agent';
+import type { KrState } from '../content/krillion';
 import { playKrillion, type KrIo } from './krillion';
 import { releaseDebugger, trustedInput } from './cdp';
 import { fetchImage, screenshot, viewportShot } from './images';
@@ -203,8 +204,34 @@ async function krillion(ctx: Ctx): Promise<boolean> {
   const first = await io.state();
   if (!first) return false;
   status('working', 'Thinking of rare answers');
-  const res = await playKrillion(io, settings.autoKrillion);
+  let res = await playKrillion(io, settings.autoKrillion);
   if (res) status(res.state, res.text, true);
+
+  // "Play the whole dive": move on after each result and play the next prompt, to the end.
+  // Re-read each time, so switching it off (or pressing a shortcut) stops after the current prompt.
+  let played = 1;
+  while (res && !cancel) {
+    const now = await loadSettings();
+    if (!now.enabled || !now.autoKrillion || !now.krillionWholeDive) break;
+    const moved = await top(() => (globalThis as unknown as G).__formPilot.krNext(), []);
+    if (moved === 'done') {
+      status(res.state, `Dive finished (${played} prompts). Last: ${res.text}`, true);
+      break;
+    }
+    if (moved !== 'next') break;
+    // The next prompt's preview starts a moment after DESCEND.
+    let s: KrState | null = null;
+    for (let t = 0; t < 6000 && !cancel; t += 150) {
+      s = await io.state();
+      if (s && (s.phase === 'preview' || s.phase === 'answering')) break;
+      await sleep(150);
+    }
+    if (!s || (s.phase !== 'preview' && s.phase !== 'answering')) break;
+    played++;
+    status('working', 'Thinking of rare answers');
+    res = await playKrillion(io, true);
+    if (res) status(res.state, res.text, true);
+  }
   return !!res;
 }
 

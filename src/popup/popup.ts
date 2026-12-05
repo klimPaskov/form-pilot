@@ -4,7 +4,7 @@ import { BAKED_KEY, DEFAULTS, MODELS, saveSettings } from '../shared/settings';
 import type { Settings } from '../shared/types';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'autoSocrative', 'autoKrillion', 'agent'] as const;
+const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'agent'] as const;
 const SELECTS = ['model', 'effort', 'indicator'] as const;
 
 async function init(): Promise<void> {
@@ -47,6 +47,11 @@ async function init(): Promise<void> {
     missing ||= !c.shortcut;
   }
   if (missing) $('change').textContent = 'Set up';
+  // Settings for particular websites live on their own page.
+  $('sites').addEventListener('click', () => {
+    void chrome.runtime.openOptionsPage();
+    window.close();
+  });
   // Chrome only lets shortcuts be changed on its own page.
   $('change').addEventListener('click', () => void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   for (const button of document.querySelectorAll<HTMLElement>('button[data-mode]')) {

@@ -30,12 +30,13 @@ await build({ ...common, entryPoints: ['src/background/index.ts'], outfile: `${o
 for (const [entry, file] of [
   ['src/content/index.ts', 'content.js'],
   ['src/popup/popup.ts', 'popup.js'],
+  ['src/options/options.ts', 'options.js'],
   ['src/content/touch.ts', 'touch.js'],
   ['src/content/watch.ts', 'watch.js'],
 ]) {
   await build({ ...common, entryPoints: [entry], outfile: `${out}/${file}`, format: 'iife' });
 }
-for (const f of ['manifest.json', 'popup/popup.html']) fs.copyFileSync(`src/${f}`, `${out}/${f.split('/').pop()}`);
+for (const f of ['manifest.json', 'popup/popup.html', 'options/options.html']) fs.copyFileSync(`src/${f}`, `${out}/${f.split('/').pop()}`);
 
 console.log(`${out}: ${apiKey ? 'API key baked in from config.local.json' : 'no API key inside'}`);
 if (process.argv.includes('--zip') && out === 'dist') {

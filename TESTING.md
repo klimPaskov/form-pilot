@@ -20,10 +20,12 @@ Desktop (Chrome):
 
 1. [ ] Google Form, ordinary questions: Alt+Q on one question, Alt+W on a whole page, Alt+Shift+F on a
    multi-page form. Same as before; nothing is submitted.
-2. [ ] krillion.io daily dive, setting "Play krillion.io by itself" off: Alt+Q types an uncommon guess
+2. [ ] krillion.io daily dive, "Play by itself" (popup > Site settings) off: Alt+Q types an uncommon guess
    and the dot lists alternatives; nothing is sent. Then switch the setting on and press DESCEND:
    guesses go out by themselves, a rejected one is followed at once by the next, and the dot ends
-   with the tier and points (e.g. "Deep Cut, +85 points").
+   with the tier and points (e.g. "Deep Cut, +85 points"). Then switch on "Play the whole dive" too
+   (Unlimited is good for this): press BEGIN only; every prompt is played and moved on from by
+   itself, to the end. You should never need to press DIVE, and no guess should go out twice.
 3. [ ] A drag-and-drop or matching exercise (Wordwall, LearningApps, Quizlet Match, an H5P "drag the
    words" or "drag and drop" on h5p.org): Alt+Shift+Q. Expect 10-40 seconds; the dot turns green, or
    amber with "Could not confirm everything".
@@ -53,12 +55,12 @@ There was no access to a physical device or to working API credit. Instead:
 
 | Check | Desktop | Android |
 | --- | --- | --- |
-| Unit tests (detection, executor ladders, loop recovery, protocol, validation messages, krillion loop) | 77 pass | — |
+| Unit tests (detection, executor ladders, loop recovery, protocol, validation messages, krillion loop and send cycle) | 81 pass | — |
 | 25 lab cases, scripted planner, real extension in Chrome for Testing | 25 / 25 | — |
 | Same lab exercises on an emulator (Pixel 6, Android 15 / Chrome 124), scripted planner | — | 15 / 15, plus 1 Chrome limitation |
 | A separate model (Claude Sonnet) as the planner, seeing only the outline, screenshot and history (bridge mode), two rounds (0.8.0; the cases added in 0.8.1 were run with the scripted planner only) | 21 / 21 | 12 / 12, plus 2 known limitations |
-| krillion.io autoplay: lab page under the krillion.io host name (`node tests/e2e/krillion.mjs`): rejection → next guess at once, spelling fix confirmed, no repeats, two prompts, setting off sends nothing | 6 / 6 | — |
-| krillion.io live page, with the game's /api/submit answered locally (nothing reached the game): rejected guess followed by the next, which landed | yes | — |
+| krillion.io autoplay: lab page under the krillion.io host name that copies the game's send cycle ("…" while sending, typing ignored meanwhile) and clock (`node tests/e2e/krillion.mjs`): rejection → next guess at once, spelling fix confirmed, more guesses fetched mid-prompt, a prompt that times out, whole dive from one BEGIN, no repeats, setting off sends nothing | 9 / 9 | — |
+| krillion.io live page, whole dive, the game's /api/submit answered locally after 700 ms (nothing reached the game): all 7 prompts from one BEGIN to the end, spelling fixes confirmed, no guess sent twice | yes (81 s) | — |
 | Real Claude end to end | not possible (no credit) | not possible (no credit) |
 
 ## Known limitations

@@ -31,10 +31,10 @@ export interface KrResult {
 }
 
 /** Guesses asked for up front, and for each refill when all of them were rejected. */
-const FIRST = 8;
-const REFILL = 6;
-const MAX_REFILLS = 2;
-const MAX_SENDS = 24;
+const FIRST = 10;
+const REFILL = 8;
+const MAX_REFILLS = 6;
+const MAX_SENDS = 60;
 
 const keyOf = (s: KrState): string => `${s.round}|${s.prompt}`;
 
@@ -83,34 +83,49 @@ export async function playKrillion(io: KrIo, send: boolean): Promise<KrResult | 
   if (!(await untilAnswering(io, 6000))) return { state: 'error', text: 'The answer box did not open' };
   let refills = 0;
   let sends = 0;
-  let stuck = 0;
-  /** A guess to send before taking the next from the queue (a spelling fix to confirm, a resend). */
+  /** Attempts in a row that never reached the game (it was busy or ignored the input). */
+  let unsent = 0;
+  let resends = 0;
+  /** A guess to send before taking the next from the queue (a spelling fix to confirm, a retry). */
   let pending: string | null = null;
+  /** More guesses being fetched in the background, so the list never runs dry mid-round. */
+  let more: Promise<string[]> | null = null;
   const seen = new Set(tried.map((t) => normaliseGuess(t.answer)));
+  const fresh = (list: string[]): string[] => list.filter((q) => !seen.has(normaliseGuess(q)));
   const note = async (answer: string, result: string): Promise<void> => {
     tried.push({ answer, result });
     seen.add(normaliseGuess(answer));
     await io.remember(key, tried);
   };
+  const refill = (): void => {
+    if (more || refills >= MAX_REFILLS) return;
+    refills++;
+    more = io.guess(prompt, [...tried, ...queue.map((q) => ({ answer: q, result: 'queued, not sent yet' }))], REFILL).catch(() => []);
+  };
 
+  // Keeps going until a guess lands or the game closes the round (its clock runs out).
   while (sends < MAX_SENDS) {
     if (io.cancelled()) return { state: 'error', text: `Stopped after ${sends} guess${sends === 1 ? '' : 'es'}` };
     let g: string | null = pending;
     pending = null;
     if (!g) {
-      queue = queue.filter((q) => !seen.has(normaliseGuess(q)));
-      if (!queue.length) {
-        if (refills >= MAX_REFILLS) break;
-        refills++;
+      queue = fresh(queue);
+      if (queue.length <= 2) refill();
+      if (!queue.length && more) {
         io.progress(`${tried.length} guesses rejected - asking for more`);
-        queue = (await io.guess(prompt, tried, REFILL)).filter((q) => !seen.has(normaliseGuess(q)));
-        if (!queue.length) break;
+        queue = fresh(await more);
+        more = null;
+        if (queue.length <= 2) refill();
       }
+      if (!queue.length) break;
       g = queue.shift()!;
     }
-    sends++;
     io.progress(`Sending "${g}"`);
     const out = await io.send(g);
+    if (out.kind !== 'stuck' || !out.notSent) {
+      sends++;
+      unsent = 0;
+    }
     switch (out.kind) {
       case 'accepted':
         await note(out.answer || g, 'accepted');
@@ -121,9 +136,9 @@ export async function playKrillion(io: KrIo, send: boolean): Promise<KrResult | 
         if (out.value && !seen.has(normaliseGuess(out.value))) pending = out.value;
         break;
       case 'rejected':
-        if (/signal lost/i.test(out.message) && stuck < 2) {
-          stuck++;
-          pending = g; // the guess never arrived: send the same one again
+        if (/signal lost/i.test(out.message) && resends < 2) {
+          resends++;
+          pending = g; // the game itself says to resend
           break;
         }
         await note(g, out.message);
@@ -132,8 +147,14 @@ export async function playKrillion(io: KrIo, send: boolean): Promise<KrResult | 
       case 'closed':
         return { state: 'low', text: `Time ran out after ${tried.length} rejected guess${tried.length === 1 ? '' : 'es'}` };
       case 'stuck':
-        if (++stuck >= 2) return { state: 'error', text: 'The game did not respond to the guess' };
-        pending = g;
+        if (!out.notSent) {
+          // It went out but no verdict showed: never send it again.
+          await note(g, 'sent, no reply seen');
+          break;
+        }
+        if (++unsent >= 6) return { state: 'error', text: 'The game is not taking guesses' };
+        pending = g; // it never left: try the same guess again
+        await io.sleep(300);
         break;
     }
   }

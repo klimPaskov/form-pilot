@@ -23,6 +23,7 @@ export const DEFAULTS: Settings = {
   touchButton: false,
   autoSocrative: true,
   autoKrillion: false,
+  krillionWholeDive: false,
   agent: true,
   trustedInput: 'auto',
   baseUrl: '',

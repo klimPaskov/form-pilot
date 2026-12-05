@@ -10,6 +10,8 @@
 //   .ds-reject                a rejection message, cleared as soon as the box is edited
 //   #answer-correction        a suggested spelling, filled into the box
 //   .ds-landed .tname/.tpts   the tier and points once an answer has landed
+//   .ds-dive-btn              DIVE; shows "…" and is disabled while a guess is on its way, and
+//                             the game ignores typing meanwhile (read from its code, 2026-12-05)
 
 import { typeInto } from './act';
 import { clean, wait } from './dom';
@@ -30,8 +32,8 @@ export type KrOutcome =
   | { kind: 'correction'; value: string }
   /** The round ended (time ran out) or the box is gone. */
   | { kind: 'closed' }
-  /** Nothing visible happened in time; the guess may or may not have reached the game. */
-  | { kind: 'stuck' };
+  /** No verdict. `notSent`: the guess certainly did not go out (the game was busy or ignored it). */
+  | { kind: 'stuck'; notSent: boolean };
 
 export const isKrillion = (host = location.hostname): boolean => /(^|\.)krillion\.io$/.test(host);
 
@@ -62,37 +64,99 @@ function landed(): { tier: string; points: number | null; answer: string } | nul
 }
 
 /**
- * Sends one guess (types it unless it is already in the box, then presses DIVE) and waits for the
- * game's verdict. Only ever called with the "play by itself" setting on.
+ * After a prompt's result: presses DESCEND (next prompt) or SURFACE (end of the dive) once the game
+ * offers it, after a short pause so the result can be seen. Only with "Play the whole dive" on.
+ */
+export async function krNext(): Promise<'next' | 'done' | 'none'> {
+  // Up to the rest of a 25-second clock (if the guesses ran out early), then the result animation.
+  for (let t = 0; t < 45000; t += 100) {
+    const phase = root()?.dataset.phase;
+    if (phase === 'answering') {
+      await wait(100);
+      continue;
+    }
+    if (phase !== 'feedback') return 'none';
+    const b = [...document.querySelectorAll<HTMLButtonElement>('.ds-next-btn')].find((x) => /DESCEND|SURFACE/i.test(x.textContent ?? ''));
+    if (b) {
+      await wait(1500);
+      if (!b.isConnected || root()?.dataset.phase !== 'feedback') return 'none';
+      const done = /SURFACE/i.test(b.textContent ?? '');
+      b.click();
+      return done ? 'done' : 'next';
+    }
+    await wait(100);
+  }
+  return 'none';
+}
+
+const button = (): HTMLButtonElement | null =>
+  input()?.form?.querySelector<HTMLButtonElement>('button[type=submit]') ?? document.querySelector<HTMLButtonElement>('.ds-dive-btn');
+const answering = (): boolean => root()?.dataset.phase === 'answering';
+/**
+ * While a guess is on its way the game shows "…" on the DIVE button and ignores both typing and
+ * DIVE: anything done then is lost, or (worse) the game sends its own copy of the previous guess.
+ */
+const sending = (): boolean => {
+  const b = button();
+  return !!b && /^…|^\.\.\.$/.test(clean(b.textContent ?? ''));
+};
+
+/** Waits until the game is idle (not sending) and still taking answers. */
+async function idle(ms: number): Promise<boolean> {
+  for (let t = 0; t < ms; t += 50) {
+    if (!answering()) return false;
+    if (!sending()) return true;
+    await wait(50);
+  }
+  return false;
+}
+
+async function result(): Promise<KrOutcome> {
+  if (!answering()) {
+    // Landed (or the clock ran out while the guess was on its way): the result card follows shortly.
+    for (let u = 0; u < 4000 && !landed(); u += 100) await wait(100);
+    const hit = landed();
+    // A prompt that ran out of time shows a result card too, but with no answer and no points.
+    return hit && hit.answer && hit.points !== 0 ? { kind: 'accepted', ...hit } : { kind: 'closed' };
+  }
+  const correction = text('#answer-correction');
+  if (correction) return { kind: 'correction', value: input()?.value.trim() ?? '' };
+  const reject = text('.ds-reject');
+  if (reject) return { kind: 'rejected', message: reject };
+  return { kind: 'stuck', notSent: false };
+}
+
+/**
+ * Sends one guess and waits for the game's verdict, following the game's own send cycle: wait until
+ * it is idle, type the guess and check the game took it, press DIVE, see the send start ("…"), wait
+ * for it to finish, then read what the game says. Only called with "play by itself" on.
+ * `notSent` outcomes never reached the game and may be retried; any other did.
  */
 export async function krSend(guess: string): Promise<KrOutcome> {
+  if (!(await idle(9000))) return answering() ? { kind: 'stuck', notSent: true } : { kind: 'closed' };
   const box = input();
-  if (!box || box.disabled || root()?.dataset.phase !== 'answering') return { kind: 'closed' };
+  if (!box || box.disabled) return { kind: 'closed' };
   if (box.value.trim() !== guess.trim()) {
-    // Editing the box clears the game's previous message, so whatever shows afterwards is about this guess.
-    if (!(await typeInto(box, guess))) return { kind: 'stuck' };
-    await wait(30);
+    // Typing clears the game's previous message and correction, so what shows next is about this guess.
+    await typeInto(box, guess);
+    await wait(40);
+    if (box.value.trim() !== guess.trim()) return { kind: 'stuck', notSent: true };
   }
-  const button = box.form?.querySelector<HTMLButtonElement>('button[type=submit]');
-  if (button && !button.disabled) button.click();
-  else if (box.form) box.form.requestSubmit();
-  else return { kind: 'stuck' };
+  const b = button();
+  for (let t = 0; t < 1000 && b?.disabled; t += 50) await wait(50);
+  if (!b || b.disabled) return { kind: 'stuck', notSent: true };
+  const before = { reject: text('.ds-reject'), correction: text('#answer-correction') };
+  b.click();
 
-  const correctionBefore = text('#answer-correction');
-  for (let t = 0; t < 7000; t += 80) {
-    await wait(80);
-    const phase = root()?.dataset.phase;
-    if (phase !== 'answering') {
-      // Landed (or the clock ran out while the guess was on its way): the result card follows shortly.
-      for (let u = 0; u < 3500 && !landed(); u += 100) await wait(100);
-      const hit = landed();
-      return hit ? { kind: 'accepted', ...hit } : { kind: 'closed' };
-    }
-    const reject = text('.ds-reject');
-    if (reject) return { kind: 'rejected', message: reject };
-    const correction = text('#answer-correction');
-    if (correction && correction !== correctionBefore) return { kind: 'correction', value: input()?.value ?? '' };
-    if (/signal lost/i.test(document.body.textContent ?? '')) return { kind: 'rejected', message: 'signal lost' };
+  // The send starts within a frame or two: "…" on the button (and the old message cleared).
+  let started = false;
+  for (let t = 0; t < 1500 && !started; t += 30) {
+    await wait(30);
+    started = sending() || !answering() || text('.ds-reject') !== before.reject || text('#answer-correction') !== before.correction;
   }
-  return { kind: 'stuck' };
+  if (!started) return { kind: 'stuck', notSent: true };
+  // The game gives up on its own request after 5 s and says "signal lost. resend" at 6.5 s.
+  for (let t = 0; t < 8000 && answering() && sending(); t += 50) await wait(50);
+  await wait(60); // one render for the verdict to show
+  return result();
 }

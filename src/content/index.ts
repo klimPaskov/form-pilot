@@ -10,7 +10,7 @@ import { detectAll, detectCurrent, isAnswered, markHandled } from './detect';
 import { inView } from './dom';
 import { click } from './fill';
 import { showStatus } from './indicator';
-import { isKrillion, krSend, krState, krType, type KrOutcome, type KrState } from './krillion';
+import { isKrillion, krNext, krSend, krState, krType, type KrOutcome, type KrState } from './krillion';
 import { findNext } from './next';
 import { deepQuery, frameOffset, hideMarks, observe, setFrameOffset, showMarks } from './snapshot';
 import type { Detected } from './types';
@@ -116,6 +116,9 @@ const api = {
   },
   krSend(guess: string): Promise<KrOutcome> {
     return krSend(guess);
+  },
+  krNext(): Promise<'next' | 'done' | 'none'> {
+    return krNext();
   },
   frameRect(url: string): { x: number; y: number } | null {
     const want = (() => {

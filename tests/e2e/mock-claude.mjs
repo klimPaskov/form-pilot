@@ -166,12 +166,16 @@ function fastPath(text) {
 const GUESSES = {
   tea: ['Kuding', 'Olong', 'Oolong', 'Green tea'],
   cheese: ['Brunost', 'Stinking Bishop', 'Cheddar'],
+  // The valid one (Hoatzin) is 12th: only a second request reaches it.
+  void: ['Vantablack', 'Umbra', 'Eigengrau'],
+  bird: ['Shoebill', 'Kakapo', 'Potoo', 'Frogmouth', 'Hoopoe', 'Takahe', 'Kagu', 'Sunbittern', 'Oilbird', 'Seriema', 'Mesite', 'Hoatzin', 'Robin', 'Sparrow'],
 };
 function guesses(text) {
   const prompt = (text.match(/^Prompt: (.*)$/m) ?? [])[1] ?? '';
+  const count = Number((text.match(/^Give (\d+) guesses/m) ?? [])[1] ?? 99);
   const tried = new Set([...text.matchAll(/^- (.*?) -> /gm)].map((m) => m[1].toLowerCase()));
   const list = Object.entries(GUESSES).find(([k]) => prompt.toLowerCase().includes(k))?.[1] ?? [];
-  return { guesses: list.filter((g) => !tried.has(g.toLowerCase())) };
+  return { guesses: list.filter((g) => !tried.has(g.toLowerCase())).slice(0, count) };
 }
 
 export function solve(system, text) {

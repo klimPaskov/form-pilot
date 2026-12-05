@@ -71,20 +71,16 @@
       <input type="checkbox" id="trustedInput" />
     </div>
     <div class="row">
-      <label for="autoSocrative">Auto-answer on Socrative <small>Selects the answer as each question appears</small></label>
-      <input type="checkbox" id="autoSocrative" />
-    </div>
-    <div class="row">
-      <label for="autoKrillion">Play krillion.io by itself <small>Sends a rare guess as each prompt opens, and the next one at once if it is rejected</small></label>
-      <input type="checkbox" id="autoKrillion" />
-    </div>
-    <div class="row">
       <label for="touchButton">Floating button <small>For phones: tap instead of a shortcut</small></label>
       <input type="checkbox" id="touchButton" />
     </div>
     <div class="row">
       <label for="apiKey">API key <small id="keyNote"></small></label>
       <input type="password" id="apiKey" autocomplete="off" />
+    </div>
+    <div class="row">
+      <label>Site settings <small>Socrative, krillion.io</small></label>
+      <button id="sites">Open</button>
     </div>
     <script src="popup.js"></script>
   </body>

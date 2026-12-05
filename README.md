@@ -49,14 +49,16 @@ Form Pilot card in `chrome://extensions`.
 - Questions that already have an answer are left alone. Clear an answer to have it redone.
 - Pressing any shortcut during a page, form or general run stops it.
 - On **Socrative**, the answer is selected automatically as each question appears (switch it off in
-  the popup). "Submit Answer" is still yours to press.
+  Site settings). "Submit Answer" is still yours to press.
 - On **krillion.io** (the daily "rarest answer" dive), Form Pilot knows the scoring: the fewer players
   give an answer, the more it scores, so it aims for valid but uncommon answers, with safe ones last.
-  Alt+Q types its best guess and lists alternatives. With **Play krillion.io by itself** on (popup),
+  Alt+Q types its best guess and lists alternatives. With **Play by itself** on (Site settings),
   it sends guesses on its own as each prompt opens: when a guess is rejected (already said, not
   valid, misspelt) the next one goes out at once, a spelling fix the game offers is confirmed, and
-  every guess and verdict is remembered so nothing is repeated. Moving to the next prompt (DESCEND)
-  stays with you.
+  every guess and verdict is remembered so nothing is repeated. It keeps going until a guess lands
+  or the clock runs out, fetching more guesses before the list runs dry. Each guess waits until the
+  game has finished with the previous one. With **Play the whole dive** on as well, it also presses
+  DESCEND after each result (and SURFACE at the end): you press BEGIN and it plays every prompt.
 - A small dot in the bottom-right corner shows progress: grey while working, green when done, amber
   for low confidence or "could not confirm everything", red with a short message on a problem.
 - All four shortcuts are set when the extension is installed or updated. Chrome leaves one empty if
@@ -70,8 +72,10 @@ the browser. It is released right afterwards. Switch it off in the popup ("Real 
 if you prefer.
 
 The popup (extension icon) has the settings: on/off, model, effort, indicator style, explanations,
-web search, screenshot fallback, general mode, real input, Socrative auto mode, krillion.io
-autoplay, and a Run button for each mode.
+web search, screenshot fallback, general mode, real input, floating button, API key, and a Run
+button for each mode. Settings for particular websites (Socrative auto mode, krillion.io autoplay
+and the whole dive) are on a separate **Site settings** page: the last row of the popup, or Extension options in
+`chrome://extensions`.
 
 ## Install on Android
 

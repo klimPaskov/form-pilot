@@ -6,18 +6,22 @@
     <link rel="stylesheet" href="lab.css" />
   </head>
   <body>
-    <!-- krillion.io's markup and flow (served under the krillion.io host name by tests/e2e/krillion.mjs):
-         a 1 s preview, then the answer box. Only some answers are valid; a misspelling is corrected
-         into the box and must be sent again; an accepted answer ends the round. Each round's sent
-         guesses are recorded in body[data-sent-N] so the test can check none was repeated. -->
+    <!-- krillion.io's markup and flow (served under the krillion.io host name by tests/e2e/krillion.mjs),
+         following the real game's code: a 1 s preview, then the answer box and a clock (?t=seconds,
+         default 25). Only some answers are valid; a misspelling is corrected into the box and must be
+         sent again; an accepted answer or the clock ends the prompt, then DESCEND (or SURFACE after
+         the last one) moves on. The game keeps its own copy of the box and sends that; while a guess
+         is on its way DIVE shows "…" and typing is ignored.
+         body[data-sent-N]: what reached the "server" for prompt N; data-landed-N; data-done. -->
     <div class="ds-root" data-phase="intro">
       <div id="round"></div>
       <div class="ds-card"><div class="prompt"></div></div>
+      <div id="clock"></div>
       <form id="f" hidden>
         <input aria-label="Your answer" autocomplete="off" />
         <div class="ds-reject" style="color: #b00"></div>
         <div id="answer-correction" role="status"></div>
-        <button type="submit">DIVE</button>
+        <button type="submit" class="ds-dive-btn" disabled>DIVE</button>
       </form>
       <div id="result"></div>
       <button type="button" id="go">▼ BEGIN DESCENT ▼</button>
@@ -26,52 +30,96 @@
       const PROMPTS = [
         { text: 'Name a type of tea', valid: { oolong: 'DEEP CUT|85', 'green tea': 'PLANKTON|10' }, fix: { olong: 'Oolong' } },
         { text: 'Name a cheese', valid: { 'stinking bishop': 'RARE|60', cheddar: 'PLANKTON|10' }, fix: {} },
+        { text: 'Name a bird', valid: { hoatzin: 'DEEP CUT|85' }, fix: {} },
+        { text: 'Name a colour of the void', valid: {}, fix: {} },
       ];
+      const ANSWER_MS = 1000 * Number(new URLSearchParams(location.search).get('t') ?? 25);
       const root = document.querySelector('.ds-root');
       const form = document.getElementById('f');
       const box = form.querySelector('input');
       const reject = document.querySelector('.ds-reject');
       const correction = document.getElementById('answer-correction');
+      const btn = form.querySelector('button');
+      const go = document.getElementById('go');
       let n = -1;
       const sent = [];
-      document.getElementById('go').addEventListener('click', () => {
+      let state = '';
+      let busy = false;
+      let clock = 0;
+      const render = () => {
+        box.value = state;
+        btn.disabled = !state.trim() || busy;
+        btn.textContent = busy ? '…' : 'DIVE';
+      };
+      const end = (landedHtml) => {
+        clearTimeout(clock);
+        root.dataset.phase = 'feedback';
+        form.hidden = true;
+        document.getElementById('result').innerHTML = landedHtml;
+        // The real game shows its button after the result animation.
+        setTimeout(() => {
+          go.className = 'ds-next-btn';
+          go.textContent = n + 1 < PROMPTS.length ? 'DESCEND ▼' : 'SURFACE ▲';
+          go.hidden = false;
+        }, 800);
+      };
+      go.addEventListener('click', () => {
+        if (root.dataset.phase === 'feedback' && n + 1 >= PROMPTS.length) {
+          root.dataset.phase = 'done';
+          document.body.dataset.done = 'true';
+          go.hidden = true;
+          return;
+        }
         n++;
-        document.getElementById('go').hidden = true;
+        go.hidden = true;
         document.getElementById('result').innerHTML = '';
         document.getElementById('round').textContent = `PROMPT ${n + 1} OF ${PROMPTS.length}`;
         document.querySelector('.prompt').textContent = PROMPTS[n].text;
-        box.value = reject.textContent = correction.textContent = '';
+        state = reject.textContent = correction.textContent = '';
+        render();
         sent[n] = [];
         root.dataset.phase = 'preview';
         setTimeout(() => {
           root.dataset.phase = 'answering';
           form.hidden = false;
+          clock = setTimeout(() => {
+            document.body.dataset[`timeout${n + 1}`] = 'true';
+            end('<div class="ds-landed"><div class="tname">MISSED</div><div class="tpts">+0 PTS</div></div>');
+          }, ANSWER_MS);
         }, 1000);
       });
-      box.addEventListener('input', () => (reject.textContent = ''));
+      box.addEventListener('input', () => {
+        if (!busy) {
+          state = box.value;
+          reject.textContent = correction.textContent = '';
+        }
+        render();
+      });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        const v = box.value.trim();
+        const v = state.trim();
+        if (!v || busy || root.dataset.phase !== 'answering') return;
         const p = PROMPTS[n];
         sent[n].push(v);
         document.body.dataset[`sent${n + 1}`] = sent[n].join('|');
+        busy = true;
+        reject.textContent = correction.textContent = '';
+        render();
         setTimeout(() => {
+          busy = false;
+          render();
+          if (root.dataset.phase !== 'answering') return;
           const key = v.toLowerCase();
           if (p.fix[key]) {
-            box.value = p.fix[key];
+            state = p.fix[key];
+            render();
             correction.textContent = `Did you mean ${p.fix[key]}? Submit again to confirm.`;
           } else if (p.valid[key]) {
             const [tier, pts] = p.valid[key].split('|');
-            root.dataset.phase = 'feedback';
-            form.hidden = true;
-            document.getElementById('result').innerHTML = `<div class="ds-chip">“${v.toUpperCase()}”</div><div class="ds-landed"><div class="tname">${tier}</div><div class="tpts">+${pts} PTS</div></div>`;
             document.body.dataset[`landed${n + 1}`] = v;
-            if (n + 1 < PROMPTS.length) {
-              document.getElementById('go').textContent = 'DESCEND ▼';
-              document.getElementById('go').hidden = false;
-            } else root.dataset.phase = 'done';
+            end(`<div class="ds-chip">“${v.toUpperCase()}”</div><div class="ds-landed"><div class="tname">${tier}</div><div class="tpts">+${pts} PTS</div></div>`);
           } else reject.textContent = `"${v}": no echo. try again`;
-        }, 150);
+        }, 600);
       });
     </script>
   </body>

@@ -88,6 +88,8 @@ export interface Settings {
    * when one is rejected. Off: the shortcut only types the best guess.
    */
   autoKrillion: boolean;
+  /** krillion.io, with autoKrillion: also move on to the next prompt after each one, to the end of the dive. */
+  krillionWholeDive: boolean;
   /** General mode: take over when the structured detectors find nothing or a fill does not take. */
   agent: boolean;
   /** Real browser input (chrome.debugger) when a page ignores script-made events. */

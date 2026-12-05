@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Form Pilot - site settings</title>
+    <style>
+      :root { color-scheme: light dark; --line: #d5d8dc; --muted: #6b7280; }
+      @media (prefers-color-scheme: dark) { :root { --line: #3a3d42; --muted: #9aa0a6; } }
+      body { max-width: 560px; margin: 32px auto; padding: 0 20px; font: 14px/1.45 system-ui, sans-serif; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      h2 { font-size: 15px; margin: 26px 0 4px; }
+      p { margin: 0 0 12px; color: var(--muted); }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+      label { flex: 1; }
+      small { display: block; color: var(--muted); font-size: 12px; }
+      .sub { padding-left: 22px; }
+      .sub.off { opacity: 0.5; }
+      #saved { color: var(--muted); font-size: 12px; min-height: 1em; }
+    </style>
+  </head>
+  <body>
+    <h1>Form Pilot</h1>
+    <p>Settings for particular websites. Everything else is in the toolbar popup. Changes are saved at once.</p>
+
+    <h2>Socrative</h2>
+    <div class="row">
+      <label for="autoSocrative">Auto-answer <small>Selects the answer as each question appears. "Submit Answer" stays with you.</small></label>
+      <input type="checkbox" id="autoSocrative" />
+    </div>
+
+    <h2>krillion.io</h2>
+    <div class="row">
+      <label for="autoKrillion">Play by itself <small>Sends a rare guess as each prompt opens, and the next one at once if it is rejected or already said. Off: the shortcut only types the best guess.</small></label>
+      <input type="checkbox" id="autoKrillion" />
+    </div>
+    <div class="row sub">
+      <label for="krillionWholeDive">Play the whole dive <small>Also moves on to the next prompt after each result (DESCEND, and SURFACE at the end), until there are no prompts left. You only press BEGIN. Needs "Play by itself".</small></label>
+      <input type="checkbox" id="krillionWholeDive" />
+    </div>
+
+    <div id="saved"></div>
+    <script src="options.js"></script>
+  </body>
+</html>

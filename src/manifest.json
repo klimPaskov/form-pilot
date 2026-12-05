@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Form Pilot",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "Answers the current form or quiz question with Claude, one question per shortcut press.",
   "permissions": [
     "scripting",
@@ -18,6 +18,10 @@
   "action": {
     "default_title": "Form Pilot",
     "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   },
   "commands": {
     "answer": {

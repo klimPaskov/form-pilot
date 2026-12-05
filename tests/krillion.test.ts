@@ -80,6 +80,29 @@ describe('krillion loop', () => {
     expect(res?.text).toMatch(/try: oolong, green/);
   });
 
+  it('never resends a guess that went out without a verdict, but retries one that never left', async () => {
+    const f = fakeIo({ valid: { oolong: 'Rare' }, lists: [['bancha', 'kuding', 'oolong']] });
+    const send = f.io.send;
+    let calls = 0;
+    f.io.send = async (g) => {
+      calls++;
+      if (calls === 1) return { kind: 'stuck', notSent: true }; // game busy: bancha did not leave
+      if (g === 'kuding') return f.sent.push(g), { kind: 'stuck', notSent: false }; // left, no verdict seen
+      return send(g);
+    };
+    await playKrillion(f.io, true);
+    expect(f.sent).toEqual(['bancha', 'kuding', 'oolong']);
+  });
+
+  it('keeps going past the first list until the round closes, fetching more in time', async () => {
+    const f = fakeIo({ valid: {}, lists: [['a', 'b', 'c'], ['d', 'e', 'f'], ['g', 'h']], closeAfter: 8 });
+    const res = await playKrillion(f.io, true);
+    expect(f.sent).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(res?.text).toMatch(/Time ran out/);
+    // The second request already knew the queued guesses, so it could not suggest them again.
+    expect(f.asked[1].map((t) => t.answer)).toContain('c');
+  });
+
   it('does nothing more on a prompt that already landed', async () => {
     const f = fakeIo({ valid: {}, lists: [['x']], tried: [{ answer: 'oolong', result: 'accepted' }] });
     const res = await playKrillion(f.io, true);
@@ -99,27 +122,57 @@ describe('guess prompt', () => {
 });
 
 describe('krillion page', () => {
-  /** A page with krillion's markup and a game that accepts "oolong", corrects "olong", rejects the rest. */
-  function game(): void {
+  /**
+   * krillion's markup and send cycle (from its code): the game keeps its own copy of the box, sends
+   * that copy, shows "…" on DIVE while sending, and ignores typing and DIVE meanwhile. Accepts
+   * "oolong", corrects "olong", rejects the rest. `sent` lists what actually reached the "server".
+   */
+  function game(latency = 120): { sent: string[] } {
     document.body.innerHTML = `<div class="ds-root" data-phase="answering"><div>PROMPT 2 OF 7</div>
       <div class="ds-card"><div class="prompt">Name a tea</div></div>
-      <form><input aria-label="Your answer"><div class="ds-reject"></div><div id="answer-correction" role="status"></div><button type="submit">DIVE</button></form></div>`;
+      <div id="answer-correction" role="status"></div><div class="ds-reject"></div>
+      <form><input aria-label="Your answer"><button type="submit" class="ds-dive-btn" disabled>DIVE</button></form></div>`;
     const form = document.querySelector('form')!;
     const box = form.querySelector('input')!;
-    box.addEventListener('input', () => (document.querySelector('.ds-reject')!.textContent = ''));
+    const btn = form.querySelector('button')!;
+    const reject = document.querySelector('.ds-reject')!;
+    const corr = document.getElementById('answer-correction')!;
+    let state = '';
+    let busy = false;
+    const sent: string[] = [];
+    const render = (): void => {
+      box.value = state;
+      btn.disabled = !state.trim() || busy;
+      btn.textContent = busy ? '…' : 'DIVE';
+    };
+    box.addEventListener('input', () => {
+      if (!busy) {
+        state = box.value;
+        reject.textContent = corr.textContent = '';
+      }
+      render(); // a controlled input: an ignored edit snaps back
+    });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const v = box.value.trim();
+      const v = state.trim();
+      if (!v || busy) return;
+      busy = true;
+      sent.push(v);
+      reject.textContent = corr.textContent = '';
+      render();
       setTimeout(() => {
+        busy = false;
         if (v === 'oolong') {
           (document.querySelector('.ds-root') as HTMLElement).dataset.phase = 'feedback';
           document.body.insertAdjacentHTML('beforeend', '<div class="ds-chip">“OOLONG”</div><div class="ds-landed"><div class="tname">DEEP CUT</div><div class="tpts">+85 PTS</div></div>');
         } else if (v === 'olong') {
-          box.value = 'oolong';
-          document.getElementById('answer-correction')!.textContent = 'Did you mean oolong? Submit again to confirm.';
-        } else document.querySelector('.ds-reject')!.textContent = `"${v}": no echo. try again`;
-      }, 50);
+          state = 'oolong';
+          corr.textContent = 'Did you mean oolong? Submit again to confirm.';
+        } else reject.textContent = `"${v}": no echo. try again`;
+        render();
+      }, latency);
     });
+    return { sent };
   }
 
   it('reads the state', () => {
@@ -128,9 +181,29 @@ describe('krillion page', () => {
   });
 
   it('reports rejections, corrections and a landed answer', async () => {
-    game();
+    const g = game();
     expect(await krSend('green')).toEqual({ kind: 'rejected', message: '"green": no echo. try again' });
     expect(await krSend('olong')).toEqual({ kind: 'correction', value: 'oolong' });
     expect(await krSend('oolong')).toEqual({ kind: 'accepted', tier: 'DEEP CUT', points: 85, answer: 'OOLONG' });
+    expect(g.sent).toEqual(['green', 'olong', 'oolong']);
+  });
+
+  it('waits for a send in flight to finish before typing the next guess', async () => {
+    const g = game(400);
+    // A guess is already on its way (sent by hand, or by an earlier run).
+    const box = document.querySelector('input')!;
+    box.value = 'matcha';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('form')!.requestSubmit();
+    expect(document.querySelector('button')!.textContent).toBe('…');
+    expect(await krSend('green')).toEqual({ kind: 'rejected', message: '"green": no echo. try again' });
+    expect(g.sent).toEqual(['matcha', 'green']); // not "matcha" twice
+  });
+
+  it('two rejections with the same wording are told apart', async () => {
+    const g = game();
+    expect((await krSend('kuding')).kind).toBe('rejected');
+    expect(await krSend('bancha')).toEqual({ kind: 'rejected', message: '"bancha": no echo. try again' });
+    expect(g.sent).toEqual(['kuding', 'bancha']);
   });
 });
