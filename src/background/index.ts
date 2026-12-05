@@ -1,9 +1,14 @@
-// Shortcut controller and orchestrator. Four modes, each with its own shortcut:
+// Shortcut controller and orchestrator. Modes:
 //   one   - answer one question (structured fast path; the general mode takes over when that fails)
 //   page  - answer every unanswered question on the open page
 //   form  - answer every page, pressing "next" between pages
 //   agent - general mode: work on whatever is on screen (drag, match, sort, custom widgets)
-// No mode ever submits a form, and nothing runs between activations.
+//   auto  - the run mode chosen in the popup (Start / Alt+Shift+Q):
+//             Manual             one pass of the general mode
+//             Auto Fill          everything, page after page, never submitting
+//             Auto Fill & Submit answer, submit, check the result and go on to the end (autopilot.ts)
+// Only Auto Fill & Submit ever submits. Automatic runs can be paused, resumed and stopped from the
+// popup or the on-page indicator. Nothing runs between activations.
 
 import { createAnthropicProvider } from '../ai/anthropic';
 import type { PlanInput } from '../ai/agent-prompt';
@@ -14,16 +19,23 @@ import { loadSettings, saveSettings } from '../shared/settings';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, Settings, StatusState } from '../shared/types';
 import type { Tried } from '../ai/guess-prompt';
 import { agentSummary, runAgent, type AgentReport } from './agent';
+import { DEFAULT_PILOT, pilotSummary, runPilot } from './autopilot';
+import { playParty, type PartyIo } from './party';
+import type { PartyOutcome, PartyState } from '../content/party';
+import type { PageState } from '../content/state';
+import type { Tried as TriedGuess } from '../ai/guess-prompt';
+import { playQuickBox, type QbIo } from './quickbox';
+import type { QbOutcome, QbState } from '../content/quickbox';
 import type { KrState } from '../content/krillion';
 import { playKrillion, type KrIo } from './krillion';
 import { releaseDebugger, trustedInput } from './cdp';
 import { fetchImage, screenshot, viewportShot } from './images';
 import { FatalError, fillForm, fillPage, summary, type PageDriver, type RunReport } from './runner';
 
-type Mode = 'one' | 'page' | 'form' | 'agent';
+type Mode = 'one' | 'page' | 'form' | 'agent' | 'auto';
 type Status = (state: StatusState, text?: string, force?: boolean) => void;
-const COMMANDS: Record<string, Mode> = { answer: 'one', 'answer-page': 'page', 'answer-form': 'form', 'answer-agent': 'agent' };
-const MODES = new Set<Mode>(['one', 'page', 'form', 'agent']);
+const COMMANDS: Record<string, Mode> = { answer: 'one', 'answer-page': 'page', 'answer-form': 'form', 'answer-agent': 'auto' };
+const MODES = new Set<Mode>(['one', 'page', 'form', 'agent', 'auto']);
 
 const provider: Provider = createAnthropicProvider();
 
@@ -32,6 +44,40 @@ const provider: Provider = createAnthropicProvider();
 // answer is too short to stop and simply finishes).
 let busy: Mode | null = null;
 let cancel = false;
+/** Automatic runs only: held at the next safe point (between actions, between turns). */
+let paused = false;
+let runTab: number | null = null;
+/** Re-draws the indicator after a pause or resume (set by the running run). */
+let redraw: (() => void) | null = null;
+
+/** Waits while the run is paused. */
+async function gate(): Promise<void> {
+  // A worker with no extension activity is shut down after about 30 s, which would end a paused
+  // run without a trace. Any extension call counts as activity.
+  for (let i = 0; paused && !cancel; i++) {
+    if (i % 50 === 0) await chrome.storage.session.get('run').catch(() => {});
+    await sleep(200);
+  }
+}
+/** False once the run was stopped; waits while it is paused. */
+async function checkpoint(): Promise<boolean> {
+  await gate();
+  return !cancel;
+}
+function publish(text = ''): void {
+  void chrome.storage.session.set({ run: { active: !!busy, mode: busy, paused, text, tab: runTab } }).catch(() => {});
+}
+function control(action: string): void {
+  if (!busy) return;
+  if (action === 'pause') paused = true;
+  if (action === 'resume') paused = false;
+  if (action === 'stop') {
+    cancel = true;
+    paused = false;
+  }
+  redraw?.();
+  publish();
+}
 let lastEnd = 0;
 let lastStatus: { state: StatusState; text: string } | null = null;
 
@@ -39,6 +85,14 @@ chrome.commands.onCommand.addListener((command) => {
   if (COMMANDS[command]) activate(COMMANDS[command]);
 });
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'control') {
+    if (msg.action === 'start') sendResponse({ started: !!activate('auto') });
+    else {
+      control(msg.action);
+      sendResponse({ ok: true });
+    }
+    return;
+  }
   if (msg?.type !== 'answer') return;
   const mode: Mode = MODES.has(msg.mode) ? msg.mode : 'one';
   // Auto mode (watch.ts) answers the tab the question appeared in, and reports nothing but answers.
@@ -55,9 +109,15 @@ function activate(mode: Mode, target: { tab?: chrome.tabs.Tab; quiet?: boolean }
   if (!target.quiet && Date.now() - lastEnd < 500) return null;
   busy = mode;
   cancel = false;
+  paused = false;
+  publish();
   return run(mode, target.tab, !!target.quiet).finally(() => {
     busy = null;
+    paused = false;
+    redraw = null;
+    runTab = null;
     lastEnd = Date.now();
+    publish(lastStatus?.text ?? '');
   });
 }
 
@@ -73,6 +133,14 @@ function activate(mode: Mode, target: { tab?: chrome.tabs.Tab; quiet?: boolean }
   stop() {
     cancel = true;
   },
+  control,
+  /** Starts a run without waiting for it (to pause/resume/stop it while it runs). */
+  start(mode: Mode, tabId: number) {
+    lastStatus = null;
+    lastEnd = 0;
+    void chrome.tabs.get(tabId).then((tab) => activate(mode, { tab }));
+  },
+  status: () => ({ busy, paused, lastStatus }),
 };
 
 // ---- optional page scripts ---------------------------------------------------------------------------
@@ -94,7 +162,7 @@ function syncPageScripts(): Promise<void> {
 async function syncPageScriptsNow(): Promise<void> {
   const s = await loadSettings();
   await syncScript('touch', s.touchButton, ['<all_urls>']);
-  const watched = [...(s.autoSocrative ? ['*://*.socrative.com/*'] : []), ...(s.autoKrillion ? ['*://krillion.io/*', '*://*.krillion.io/*'] : [])];
+  const watched = s.autoSocrative ? ['*://*.socrative.com/*'] : [];
   // Re-registered when the list changes, so turning one site on or off takes effect at once.
   const now = (await chrome.scripting.getRegisteredContentScripts({ ids: ['watch'] }))[0];
   if (now && JSON.stringify(now.matches) !== JSON.stringify(watched)) await chrome.scripting.unregisterContentScripts({ ids: ['watch'] });
@@ -163,16 +231,25 @@ async function run(mode: Mode, givenTab: chrome.tabs.Tab | undefined, quiet: boo
   if (!tab?.id || !/^(https?|file):/.test(tab.url ?? '')) return quiet ? undefined : badge('!', '#d64545');
   const tabId = tab.id;
 
+  // Automatic runs (Auto Fill, Auto Fill & Submit) show their progress with pause and stop buttons.
+  const automatic = mode === 'auto' && settings.runMode !== 'manual';
+  runTab = tabId;
+  let shown = '';
   const status: Status = (state, text = '', force = false) => {
     if (state !== 'working') lastStatus = { state, text };
-    badge(state === 'working' ? '…' : state === 'error' ? '!' : '✓', state === 'error' ? '#d64545' : state === 'low' ? '#d9930d' : '#2e9e5b');
+    else shown = text || shown;
+    badge(state === 'working' ? (paused ? '❚❚' : '…') : state === 'error' ? '!' : '✓', state === 'error' ? '#d64545' : state === 'low' ? '#d9930d' : '#2e9e5b');
+    const controls = automatic && state === 'working' ? { paused } : undefined;
+    const line = controls && paused ? `Paused - ${shown}` : text;
+    if (automatic) publish(line);
     inFrames(
       tabId,
       [0],
-      (s: StatusState, t: string, m: IndicatorMode, f: boolean) => (globalThis as unknown as G).__formPilot.status(s, t, m, f),
-      [state, text, settings.indicator, force],
+      (s: StatusState, t: string, m: IndicatorMode, f: boolean, c?: { paused: boolean }) => (globalThis as unknown as G).__formPilot.status(s, t, m, f, c),
+      [state, line, settings.indicator, force, controls],
     ).catch(() => {});
   };
+  if (automatic) redraw = () => status('working', shown);
   const ctx: Ctx = { settings, tabId, windowId: tab.windowId, status, quiet };
 
   try {
@@ -180,14 +257,24 @@ async function run(mode: Mode, givenTab: chrome.tabs.Tab | undefined, quiet: boo
     if (!settings.apiKey) return status('error', 'No API key set - open the Form Pilot popup');
     if (mode === 'one') await answerOne(ctx);
     else if (mode === 'agent') await general(ctx);
-    else await answerMany(mode, ctx);
+    else if (mode === 'auto') {
+      if (settings.runMode === 'submit') await autoSubmit(ctx);
+      else if (settings.runMode === 'fill') await autoFill(ctx);
+      else await general(ctx);
+    } else await answerMany(mode, ctx);
   } catch (e) {
     status('error', e instanceof Error ? e.message : String(e));
+  } finally {
+    // Whatever happened, the page goes back to refusing submit controls.
+    await inFrames(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.policy({ submit: false }), []).catch(() => {});
   }
 }
 
-/** krillion.io: guesses for the open prompt, sent one after another when "play by itself" is on. */
-async function krillion(ctx: Ctx): Promise<boolean> {
+/**
+ * krillion.io daily dive. `send` (Auto Fill & Submit): guesses go out one after another and the
+ * whole dive is played to the end; otherwise the best guess is only typed in.
+ */
+async function krillion(ctx: Ctx, send = false): Promise<boolean> {
   const { settings, tabId, status } = ctx;
   const top = async <T, A extends unknown[]>(func: (...args: A) => T | Promise<T>, args: A): Promise<T> => (await inFrames<T, A>(tabId, [0], func, args))[0]?.result;
   const io: KrIo = {
@@ -199,20 +286,29 @@ async function krillion(ctx: Ctx): Promise<boolean> {
     remember: (key, tried) => chrome.storage.session.set({ [`kr:${key}`]: tried }),
     cancelled: () => cancel,
     progress: (text) => status('working', text),
-    sleep,
+    sleep: async (ms) => {
+      await sleep(ms);
+      await gate();
+    },
   };
   const first = await io.state();
   if (!first) return false;
   status('working', 'Thinking of rare answers');
-  let res = await playKrillion(io, settings.autoKrillion);
+  // The dive may not have started yet (BEGIN): Auto Fill & Submit waits for the first prompt.
+  if (send && first.phase === 'intro') {
+    status('working', 'Waiting for the dive to start (press BEGIN)');
+    for (let t = 0; t < 120000 && (await checkpoint()); t += 300) {
+      const s = await io.state();
+      if (s && (s.phase === 'preview' || s.phase === 'answering')) break;
+      await sleep(300);
+    }
+  }
+  let res = await playKrillion(io, send);
   if (res) status(res.state, res.text, true);
 
-  // "Play the whole dive": move on after each result and play the next prompt, to the end.
-  // Re-read each time, so switching it off (or pressing a shortcut) stops after the current prompt.
+  // Auto Fill & Submit: move on after each result and play the next prompt, to the end.
   let played = 1;
-  while (res && !cancel) {
-    const now = await loadSettings();
-    if (!now.enabled || !now.autoKrillion || !now.krillionWholeDive) break;
+  while (send && res && (await checkpoint())) {
     const moved = await top(() => (globalThis as unknown as G).__formPilot.krNext(), []);
     if (moved === 'done') {
       status(res.state, `Dive finished (${played} prompts). Last: ${res.text}`, true);
@@ -228,7 +324,7 @@ async function krillion(ctx: Ctx): Promise<boolean> {
     }
     if (!s || (s.phase !== 'preview' && s.phase !== 'answering')) break;
     played++;
-    status('working', 'Thinking of rare answers');
+    status('working', `Prompt ${played}: thinking of rare answers`);
     res = await playKrillion(io, true);
     if (res) status(res.state, res.text, true);
   }
@@ -285,8 +381,30 @@ function describeAnswer(q: Question, a: Answer): string {
 
 /** Fill-page and fill-form modes; the loop itself lives in runner.ts. */
 async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
-  const { settings, tabId, windowId, status } = ctx;
-  const driver: PageDriver = {
+  const { settings, status } = ctx;
+  const driver = pageDriver(ctx);
+  const report: RunReport = { filled: 0, skipped: 0, failed: 0, pages: 1 };
+  status('working');
+  const ctl = {
+    cancelled: () => cancel,
+    progress: (done: number, total: number, page: number) =>
+      status('working', mode === 'form' ? `Page ${page}: ${done}/${total}` : `${done}/${total}`),
+  };
+  const answer = (q: Question, images: ImageInput[]): Promise<Answer> => ask(q, images, settings);
+  if (mode === 'page') await fillPage(driver, answer, ctl, report);
+  else await fillForm(driver, answer, ctl, report);
+
+  if (!report.filled && !report.skipped && !report.failed) {
+    // No ordinary questions on this page: it may be an exercise only the general mode can work.
+    return settings.agent && !cancel ? general(ctx) : status('error', 'No unanswered question found on this page');
+  }
+  status(report.failed || report.rejected || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
+}
+
+/** Structured access to the ordinary questions of the page (all frames), for runner.ts. */
+function pageDriver(ctx: Ctx): PageDriver {
+  const { tabId, windowId } = ctx;
+  return {
     list: async () =>
       (await inFrames<Question[], []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.list() ?? [], []))
         .filter((f) => f.result?.length)
@@ -313,23 +431,6 @@ async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
       await sleep(300);
     },
   };
-
-  const report: RunReport = { filled: 0, skipped: 0, failed: 0, pages: 1 };
-  status('working');
-  const ctl = {
-    cancelled: () => cancel,
-    progress: (done: number, total: number, page: number) =>
-      status('working', mode === 'form' ? `Page ${page}: ${done}/${total}` : `${done}/${total}`),
-  };
-  const answer = (q: Question, images: ImageInput[]): Promise<Answer> => ask(q, images, settings);
-  if (mode === 'page') await fillPage(driver, answer, ctl, report);
-  else await fillForm(driver, answer, ctl, report);
-
-  if (!report.filled && !report.skipped && !report.failed) {
-    // No ordinary questions on this page: it may be an exercise only the general mode can work.
-    return settings.agent && !cancel ? general(ctx) : status('error', 'No unanswered question found on this page');
-  }
-  status(report.failed || report.rejected || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
 }
 
 // ---- general mode ------------------------------------------------------------------------------------
@@ -348,14 +449,33 @@ interface Slot {
  * frame (exercises are often embedded from another site), each frame's elements numbered apart.
  */
 async function general(ctx: Ctx, hint?: string): Promise<void> {
+  ctx.status('working');
+  const report = await generalRun(ctx, { hint });
+  const state: StatusState = report.blocked || report.empty ? 'error' : report.done && report.confidence !== 'low' && !cancel ? 'ok' : 'low';
+  ctx.status(state, agentSummary(report, cancel), true);
+}
+
+interface EpisodeOpts {
+  hint?: string;
+  /** Auto Fill & Submit: submit-like controls may be pressed (the episode ends after one). */
+  submit?: boolean;
+  /** Learned input methods to try first on this site. */
+  prefer?: Record<string, string>;
+  learn?: (a: Action, r: ActResult) => void;
+}
+
+/** One general-mode episode on whatever is on screen; returns its report without showing a status. */
+async function generalRun(ctx: Ctx, ep: EpisodeOpts): Promise<AgentReport> {
   const { settings, tabId, windowId, status } = ctx;
+  const hint = ep.hint;
+  await inFrames(tabId, 'all', (p: { submit: boolean; prefer: Record<string, string> }) => (globalThis as unknown as G).__formPilot?.policy(p), [
+    { submit: !!ep.submit, prefer: ep.prefer ?? {} },
+  ]).catch(() => {});
   let slots: Slot[] = [];
   /** Global ref -> where it lives. */
   let refs = new Map<number, { frameId: number; local: number }>();
   let scale = 1;
   let lastFrame = 0;
-  status('working');
-
   const look = (frameId: number, opts: Record<string, unknown>) =>
     inFrames<Look | null, [Record<string, unknown>]>(tabId, [frameId], (o) => (globalThis as unknown as G).__formPilot?.look(o) ?? null, [opts]).then((r) => r[0]?.result ?? null);
   const mark = (frameId: number, base: number) => inFrames(tabId, [frameId], (b: number) => (globalThis as unknown as G).__formPilot.mark(b), [base]);
@@ -455,11 +575,186 @@ async function general(ctx: Ctx, hint?: string): Promise<void> {
       allowTrusted: settings.trustedInput !== 'off',
       useScreenshots: settings.visionFallback,
       hint,
+      submit: !!ep.submit,
+      gate,
+      learn: ep.learn,
     },
   );
+  return report;
+}
 
-  const state: StatusState = report.blocked || report.empty ? 'error' : report.done && report.confidence !== 'low' && !cancel ? 'ok' : 'low';
-  status(state, agentSummary(report, cancel), true);
+// ---- automatic runs ------------------------------------------------------------------------------------
+
+type Top = <T, A extends unknown[]>(func: (...args: A) => T | Promise<T>, args: A) => Promise<T>;
+const topOf = (tabId: number): Top => async (func, args) => (await inFrames(tabId, [0], func, args))[0]?.result;
+
+/** Auto Fill: everything on the page and the pages after it, never submitting. */
+async function autoFill(ctx: Ctx): Promise<void> {
+  if (await party(ctx, false)) return;
+  if (await krillion(ctx, false)) return;
+  await answerMany('form', ctx);
+}
+
+/** Auto Fill & Submit: answer, submit, check, go on - to the end of the activity. */
+async function autoSubmit(ctx: Ctx): Promise<void> {
+  if (await party(ctx, true)) return;
+  if (await krillion(ctx, true)) return;
+  // An answer-box game first; when the page turns into something else (a results screen, an
+  // ordinary exercise), the general autopilot takes over from there.
+  if ((await quickBox(ctx, true)) && (cancel || lastStatus?.state === 'error')) return;
+  if (cancel) return;
+  await pilot(ctx);
+}
+
+/** krillion.io Puffer Party: plays this player's turns. */
+async function party(ctx: Ctx, send: boolean): Promise<boolean> {
+  const { settings, tabId, status } = ctx;
+  const top = topOf(tabId);
+  const first = await top(() => (globalThis as unknown as G).__formPilot?.partyState() ?? null, []);
+  if (!first) return false;
+  const io: PartyIo = {
+    state: () => top(() => (globalThis as unknown as G).__formPilot?.partyState() ?? null, []),
+    wait: (ms) => top((m: number) => (globalThis as unknown as G).__formPilot?.partyWait(m) ?? null, [ms]) as Promise<PartyState | null>,
+    send: (a) => top((x: string) => (globalThis as unknown as G).__formPilot.partySend(x), [a]) as Promise<PartyOutcome>,
+    guess: async (prompt, tried, count) => (await withPlain(settings, (plain) => provider.guess({ prompt, tried, count, style: 'any' }, settings, { plain }))).guesses,
+    checkpoint,
+    progress: (text) => status('working', text),
+    sleep,
+  };
+  status('working', 'Puffer Party: watching for your turn');
+  const res = await playParty(io, send);
+  status(res.state, res.text, true);
+  return true;
+}
+
+/**
+ * Any page built like a word game: a prompt, one answer box and a send control, where answers are
+ * accepted or rejected with a message (quickbox.ts). Used before the general mode because it is far
+ * faster on a clock: one request gives a ranked list of answers.
+ */
+async function quickBox(ctx: Ctx, send: boolean): Promise<boolean> {
+  const { settings, tabId, status } = ctx;
+  const top = topOf(tabId);
+  const first = await top(() => (globalThis as unknown as G).__formPilot?.qbState() ?? null, []);
+  if (!first) return false;
+  const io: QbIo = {
+    state: () => top(() => (globalThis as unknown as G).__formPilot?.qbState() ?? null, []) as Promise<QbState | null>,
+    type: (a) => top((x: string) => (globalThis as unknown as G).__formPilot.qbType(x), [a]) as Promise<boolean>,
+    send: (a) => top((x: string) => (globalThis as unknown as G).__formPilot.qbSend(x), [a]) as Promise<QbOutcome>,
+    guess: async (prompt: string, tried: TriedGuess[], count: number) =>
+      (await withPlain(settings, (plain) => provider.guess({ prompt, tried, count, style: 'any' }, settings, { plain }))).guesses,
+    checkpoint,
+    progress: (text) => status('working', text),
+    sleep,
+  };
+  status('working', 'Reading the prompt');
+  const res = await playQuickBox(io, send);
+  if (!res) return false;
+  status(res.state, res.text, true);
+  return true;
+}
+
+interface Learned {
+  notes: string[];
+  prefer: Record<string, string>;
+}
+const learnKey = (url: string): string => {
+  try {
+    return `learn:${new URL(url).hostname}`;
+  } catch {
+    return 'learn:?';
+  }
+};
+
+/** The general autopilot for everything else. */
+async function pilot(ctx: Ctx): Promise<void> {
+  const { settings, tabId, windowId, status } = ctx;
+  const url = (await chrome.tabs.get(tabId)).url ?? '';
+  const key = learnKey(url);
+  const learned: Learned = ((await chrome.storage.local.get(key))[key] as Learned | undefined) ?? { notes: [], prefer: {} };
+  const save = (): Promise<void> => chrome.storage.local.set({ [key]: learned });
+
+  const read = async (): Promise<PageState> => {
+    const frames = await inFrames<PageState | null, []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.pageState() ?? null, []).catch(() => []);
+    const states = frames.map((f) => f.result).filter((x): x is PageState => !!x);
+    const top = frames.find((f) => f.frameId === 0)?.result ?? states[0];
+    if (!top) throw new Error('This page cannot be read');
+    // Frames (embedded exercises) count too: busy anywhere is busy, feedback anywhere is feedback.
+    const fb = states.find((x) => x.feedback);
+    return {
+      ...top,
+      key: states.map((x) => x.key).join('&'),
+      busy: states.some((x) => x.busy),
+      feedback: fb?.feedback ?? null,
+      feedbackText: fb?.feedbackText ?? '',
+      invalid: states.flatMap((x) => x.invalid),
+      network: states.find((x) => x.network)?.network ?? '',
+      completed: states.some((x) => x.completed),
+      completedText: states.find((x) => x.completed)?.completedText ?? '',
+      open: states.reduce((n, x) => n + x.open, 0),
+    };
+  };
+
+  const report = await runPilot(
+    {
+      read,
+      fastFill: async () => {
+        const r: RunReport = { filled: 0, skipped: 0, failed: 0, pages: 1 };
+        await fillPage(pageDriver(ctx), (q, images) => ask(q, images, settings), { cancelled: () => cancel, progress: (d, t) => status('working', `Filling ${d}/${t}`) }, r);
+        return r.filled;
+      },
+      episode: (hint, submit) =>
+        generalRun(ctx, {
+          hint,
+          submit,
+          prefer: learned.prefer,
+          learn: (a, r) => {
+            // Remember methods that are not each ladder's first choice: they save time next visit.
+            if (['touch', 'direct click', 'pointer drag', 'touch drag'].includes(r.method) && learned.prefer[a.do] !== r.method) {
+              learned.prefer[a.do] = r.method;
+              void save();
+            }
+          },
+        }),
+      settle: async (maxMs) => {
+        await sleep(500);
+        let last: PageState | null = null;
+        for (let t = 0; t < maxMs; t += 300) {
+          if (!(await chrome.tabs.get(tabId).catch(() => null))) throw new Error('The tab was closed');
+          if ((await chrome.tabs.get(tabId)).status !== 'complete') {
+            await sleep(300);
+            continue;
+          }
+          await inject(tabId).catch(() => {});
+          const now = await read().catch(() => null);
+          if (now && !now.busy && last && now.key === last.key && !last.busy) return now;
+          last = now ?? last;
+          await sleep(300);
+        }
+        return last ?? read();
+      },
+      origin: async () => {
+        try {
+          return new URL((await chrome.tabs.get(tabId)).url ?? '').origin;
+        } catch {
+          return '';
+        }
+      },
+      checkpoint,
+      progress: (text) => status('working', text),
+      sleep,
+      recall: async () => learned.notes,
+      remember: async (note) => {
+        if (learned.notes.includes(note)) return;
+        learned.notes = [...learned.notes, note].slice(-8);
+        await save();
+      },
+    },
+    { ...DEFAULT_PILOT, retries: Math.max(0, Math.min(10, settings.retries)) },
+  );
+  void windowId;
+  const state: StatusState = report.finished ? (report.incorrect ? 'low' : 'ok') : report.stopped ? 'low' : 'error';
+  status(state, pilotSummary(report), true);
 }
 
 // ---- Claude ------------------------------------------------------------------------------------------

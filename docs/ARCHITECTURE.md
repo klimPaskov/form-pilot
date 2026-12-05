@@ -100,6 +100,51 @@ dialog, are filled by operating that dialog through its standard view ids (`Pick
 - A bad API key, an unknown model or an empty account balance stops a run at once with a clear
   message; other failures are counted and the run continues.
 
+## Auto Fill & Submit
+
+`src/background/autopilot.ts`, `src/content/state.ts`
+
+The run modes sit above both engines. Manual is one general-mode pass; Auto Fill is the whole-form
+fast path (general mode where it finds nothing); Auto Fill & Submit is a supervisor that treats
+each screen as one **episode**:
+
+1. Read the page's own signals (`pageState`): a fingerprint of the question text (feedback,
+   errors and button labels left out, digits masked so clocks do not count), whether anything is
+   busy (aria-busy, spinners, unvalued progress bars, a loading document), right/wrong feedback,
+   rejected fields (aria-invalid with its message, `:user-invalid`, alerts next to fields), network
+   or server error messages, and whether the activity says it is over. Frames are merged.
+2. Fill ordinary questions the cheap way, then run a general-mode episode with **submitting
+   allowed**. The executor marks submit-like controls `(submit)` instead of `(forbidden)`; the
+   episode ends the moment one is pressed (or Enter in a field), because everything planned after
+   it was decided before its result.
+3. Wait until the page settles (not busy, same fingerprint twice), compare before and after and
+   classify: advanced, correct, incorrect, invalid, network, loading, unchanged, completed.
+4. Turn the outcome into a note for the next episode on the same screen ("after click [13], the
+   page said the answer was wrong: 'Incorrect - try again'. Choose a different answer…"), so the
+   planner does something different instead of repeating itself.
+
+Safeguards: destructive controls (delete, pay, buy, sign out, leave, reset) are refused in every
+mode, by the executor, whatever the planner asks. A screen is submitted again only after an outcome
+that calls for it; a submission still loading when the wait ends stops the run ("ambiguous", never
+resubmitted). Attempts per screen (Retries, default 3), screens per run (60) and rounds are
+bounded; leaving the starting origin stops the run. Pause and stop are checked before every look,
+every action and every turn; the policy is reset to "no submitting" when a run ends, however it
+ends.
+
+**Learning.** Per site, the executor remembers input methods that were not a ladder's first
+choice but worked (touch instead of mouse, a pointer drag instead of native drag and drop) and tries
+them first next time; actions that needed real input and submit controls that only worked after
+retries are kept as short notes given to the planner. Nothing site-specific is coded.
+
+**Word games.** Pages built like krillion.io - a prompt, one answer box, a send control, a verdict -
+are recognised by shape (`content/quickbox.ts`): exactly one answer box (chat, search and personal
+fields excluded), nothing else to answer, and game signs (a category prompt such as "Name a…" or a
+running clock). One request returns a ranked list of answers; a rejected answer is followed by the
+next at once, nothing is sent twice, and turn-based games (the box closes and reopens) are played
+turn after turn. krillion.io's daily dive and Puffer Party keep their exact modules
+(`krillion.ts`, `party.ts`), which read the games' own markup; Puffer Party is played on
+the player's turns in Auto Fill & Submit and only suggested in Auto Fill.
+
 ## Research notes
 
 Approaches reviewed and what was taken from them:
@@ -116,6 +161,18 @@ Approaches reviewed and what was taken from them:
   drag interception when synthetic events are ignored.
 - **Accessibility services on Android** (Switch Access, TalkBack, test frameworks): gesture
   continuation for press-hold-move, the accessibility input method for typing.
+
+- **Self-correcting agents** (Reflexion, the "verify then retry with feedback" loops of WebArena
+  and OSWorld agents, Skyvern's validation step): outcomes are judged from the page, not assumed
+  from the action; failures are turned into a short verbal note for the next attempt; attempts are
+  bounded. Taken without a separate critic model call, since the page's own feedback is usually
+  explicit.
+- **Test automation's waiting model** (Playwright auto-waiting, Cypress retry-ability): settle on
+  "not busy and stable" instead of fixed sleeps, and treat a still-busy page after a submission as
+  unknown rather than failed.
+- **Learning interaction strategies** (Agent Workflow Memory, Synapse trajectories as exemplars):
+  kept deliberately small - per-site preferred input methods and a few notes - rather than storing
+  trajectories, which are large and go stale.
 
 Considered and not used: OCR of the screenshot (the accessibility tree plus a vision model is more
 accurate), driving everything through CDP from the start (it shows a warning bar on every use and is

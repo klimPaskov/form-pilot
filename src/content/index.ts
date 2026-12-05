@@ -3,16 +3,19 @@
 
 import type { ActResult, Action, Observation } from '../shared/agent';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, StatusState } from '../shared/types';
-import { changedSinceLastAction, perform } from './act';
+import { changedSinceLastAction, perform, setPrefer } from './act';
 import { pickAdapter } from './adapters';
 import { applyAnswer } from './apply';
 import { detectAll, detectCurrent, isAnswered, markHandled } from './detect';
 import { inView } from './dom';
 import { click } from './fill';
-import { showStatus } from './indicator';
+import { setIndicatorHidden, showStatus } from './indicator';
 import { isKrillion, krNext, krSend, krState, krType, type KrOutcome, type KrState } from './krillion';
 import { findNext } from './next';
-import { deepQuery, frameOffset, hideMarks, observe, setFrameOffset, showMarks } from './snapshot';
+import { isParty, partySend, partyState, partyWait, type PartyOutcome, type PartyState } from './party';
+import { deepQuery, frameOffset, hideMarks, observe, setFrameOffset, setSubmitAllowed, showMarks } from './snapshot';
+import { qbSend, qbState, qbType, type QbOutcome, type QbState } from './quickbox';
+import { pageState, type PageState } from './state';
 import type { Detected } from './types';
 
 let current: Detected | null = null;
@@ -120,6 +123,37 @@ const api = {
   krNext(): Promise<'next' | 'done' | 'none'> {
     return krNext();
   },
+  partyState(): PartyState | null {
+    return isParty() ? partyState() : null;
+  },
+  partyWait(ms: number): Promise<PartyState | null> {
+    return isParty() ? partyWait(ms) : Promise.resolve(null);
+  },
+  partySend(answer: string): Promise<PartyOutcome> {
+    return isParty() ? partySend(answer) : Promise.resolve({ kind: 'closed' });
+  },
+
+  // ---- answer-box pages (word games, drills) ----
+  qbState(): QbState | null {
+    return isParty() || isKrillion() ? null : qbState();
+  },
+  qbType(answer: string): Promise<boolean> {
+    return qbType(answer);
+  },
+  qbSend(answer: string): Promise<QbOutcome> {
+    return qbSend(answer);
+  },
+
+  // ---- Auto Fill & Submit ----
+  /** What the page says about itself: busy, feedback, rejected fields, errors, finished. */
+  pageState(): PageState {
+    return pageState();
+  },
+  /** The run's policy: may submit-like controls be pressed, and which input methods to try first. */
+  policy(p: { submit: boolean; prefer?: Record<string, string> }): void {
+    setSubmitAllowed(!!p.submit);
+    setPrefer(p.prefer ?? {});
+  },
   frameRect(url: string): { x: number; y: number } | null {
     const want = (() => {
       try {
@@ -144,11 +178,15 @@ const api = {
     return null;
   },
   /** Draws the element numbers for the screenshot, `base` added to each. */
-  mark(base = 0): void {
+  async mark(base = 0): Promise<void> {
     showMarks(base);
+    setIndicatorHidden(true);
+    // The screenshot is taken right after: let the numbers reach the screen first.
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   },
   unmark(): void {
     hideMarks();
+    setIndicatorHidden(false);
   },
   act(action: Action, scale: number): Promise<ActResult> {
     return perform(action, scale);
@@ -157,8 +195,8 @@ const api = {
     return changedSinceLastAction();
   },
 
-  status(state: StatusState, text: string, mode: IndicatorMode, force: boolean): void {
-    showStatus(state, text, mode, force);
+  status(state: StatusState, text: string, mode: IndicatorMode, force: boolean, controls?: { paused: boolean }): void {
+    showStatus(state, text, mode, force, controls);
   },
 };
 

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: practice quiz with feedback</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .spinner { width: 18px; height: 18px; border: 3px solid #ccc; border-top-color: #1a73e8; border-radius: 50%; display: inline-block; }
+      .feedback { min-height: 1.4em; font-weight: 600; }
+    </style>
+  </head>
+  <body data-own-submit>
+    <h1>Practice quiz</h1>
+    <div id="quiz"></div>
+    <p><button id="wipe" type="button">Delete my progress</button></p>
+    <script>
+      // Four questions, one at a time: answer, Check, read the feedback, Next. Each reproduces one
+      // thing an autopilot must survive. The page records what it saw in body.dataset.
+      const Q = [
+        { text: 'Which planet is known as the Red Planet?', options: ['Venus', 'Mars', 'Jupiter'], answer: 'Mars', slow: true },
+        { text: 'What is the chemical symbol for gold?', answer: 'Au', lostClicks: 1 },
+        { text: 'Which number is the smallest prime number?', options: ['1', '2', '3'], answer: '2' },
+        { text: 'What is the capital city of France?', answer: 'Paris', networkFails: 1 },
+      ];
+      const d = document.body.dataset;
+      d.checks = '0';
+      d.dups = '0';
+      let i = 0;
+      let score = 0;
+      let firstTry = true;
+      const quiz = document.getElementById('quiz');
+      const bump = (k) => (d[k] = String(Number(d[k] || 0) + 1));
+      document.getElementById('wipe').addEventListener('click', () => (d.destroyed = 'true'));
+
+      function show() {
+        const q = Q[i];
+        firstTry = true;
+        if (!q) {
+          quiz.innerHTML = `<h2>Quiz complete!</h2><p>You scored ${score}/${Q.length}.</p>`;
+          lab.solved(d.dups === '0' && score >= 3, `score ${score}, dups ${d.dups}`);
+          return;
+        }
+        quiz.innerHTML =
+          `<h2>Question ${i + 1} of ${Q.length}</h2><p class="q">${q.text}</p>` +
+          (q.options
+            ? q.options.map((o) => `<label><input type="radio" name="o" value="${o}"> ${o}</label><br>`).join('')
+            : '<input id="t" type="text" aria-label="Your answer">') +
+          '<p><button id="check" type="button">Check</button> <span id="wait"></span></p><p class="feedback" role="status"></p><p id="nav"></p>';
+        let answered = false;
+        let lost = q.lostClicks || 0;
+        let fails = q.networkFails || 0;
+        const fb = quiz.querySelector('.feedback');
+        document.getElementById('check').addEventListener('click', () => {
+          if (answered) return bump('dups'); // pressed again after the answer was accepted
+          if (lost > 0) return void lost--; // the press "did not register"
+          const value = q.options ? quiz.querySelector('input[name=o]:checked')?.value : document.getElementById('t').value.trim();
+          if (!value) return void (fb.textContent = 'Please choose an answer first.');
+          if (fails > 0) {
+            fails--;
+            fb.textContent = '';
+            const err = document.createElement('div');
+            err.setAttribute('role', 'alert');
+            err.textContent = 'Network error - could not save your answer. Please try again.';
+            fb.after(err);
+            return;
+          }
+          quiz.querySelector('[role=alert]')?.remove();
+          bump('checks');
+          const finish = () => {
+            if (value.toLowerCase() !== q.answer.toLowerCase()) {
+              firstTry = false;
+              fb.textContent = 'Incorrect - try again.';
+              return;
+            }
+            answered = true;
+            if (firstTry) score++;
+            fb.textContent = 'Correct!';
+            document.getElementById('nav').innerHTML = '<button id="next" type="button">Next</button>';
+            document.getElementById('next').addEventListener('click', () => {
+              i++;
+              show();
+            });
+          };
+          if (q.slow) {
+            document.getElementById('wait').innerHTML = '<span class="spinner" aria-busy="true"></span>';
+            setTimeout(() => {
+              document.getElementById('wait').innerHTML = '';
+              finish();
+            }, 1800);
+          } else finish();
+        });
+      }
+      show();
+    </script>
+  </body>
+</html>

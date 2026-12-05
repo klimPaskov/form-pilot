@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Puffer Party · Krillion (lab copy)</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 20px; }
+      .pf-seat { display: inline-block; margin: 6px 12px; padding: 4px 8px; border: 1px solid #ccc; }
+      .pf-seat.me { border-color: #1a73e8; }
+    </style>
+  </head>
+  <body>
+    <!-- A copy of Puffer Party's markup and turn cycle (observed 2026-12-05). Query: others=a,b  turns=n -->
+    <div class="ds-root pf-root" data-mode="lobby" data-phase="preview" data-world="puffer">
+      <div class="pf-room-privacy" id="priv"></div>
+      <div id="seats"></div>
+      <div class="ds-card"><div class="rnd"><span>CATEGORY 1</span></div><div class="prompt" id="prompt"></div></div>
+      <div class="pf-status" id="status"></div>
+      <div class="ds-reject" id="reject"></div>
+      <input aria-label="Your answer" class="ds-input" placeholder="wait for the puffer…" disabled />
+      <button type="button" class="ds-dive-btn" aria-label="Send answer" disabled>SEND</button>
+      <form><input aria-label="Chat message" placeholder="say something…" /><button type="submit">SEND</button></form>
+    </div>
+    <button id="start">Start game</button>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const others = (q.get('others') || 'daigon,E-N').split(',');
+      const myTurns = Number(q.get('turns') || 3);
+      const root = document.querySelector('.pf-root');
+      const box = document.querySelector('input[aria-label="Your answer"]');
+      const send = document.querySelector('button[aria-label="Send answer"]');
+      const d = document.body.dataset;
+      d.sent = '';
+      d.passed = '0';
+      d.repeats = '0';
+      document.getElementById('priv').setAttribute('aria-label', 'Unrated 3S table ABCD');
+      const seats = document.getElementById('seats');
+      for (const [i, n] of ['Hoops McCann', ...others].entries()) seats.insertAdjacentHTML('beforeend', `<div class="pf-seat${i ? '' : ' me'}"><div class="pf-name">${n}</div><div class="pf-say"></div></div>`);
+      const valid = ['apple', 'banana', 'cherry', 'kiwi', 'mango', 'papaya', 'lychee', 'guava', 'grape', 'plum'];
+      const botSays = ['apple', 'banana', 'cherry', 'grape', 'plum', 'pear'];
+      const said = new Set();
+      let turn = 0; // seat index
+      let mine = 0;
+      let timer;
+      const say = (i, w) => (seats.children[i].querySelector('.pf-say').textContent = w);
+      function next() {
+        turn = (turn + 1) % (others.length + 1);
+        play();
+      }
+      function play() {
+        if (mine >= myTurns) {
+          root.dataset.mode = 'lobby';
+          document.getElementById('status').textContent = 'Hoops McCann won';
+          d.over = 'true';
+          return;
+        }
+        if (turn === 0) {
+          box.disabled = false;
+          send.disabled = false;
+          box.placeholder = 'your puffer — type!';
+          document.getElementById('status').textContent = '▸ your puffer · type an answer';
+          clearTimeout(timer);
+          timer = setTimeout(() => (d.popped = 'true'), 9000);
+          return;
+        }
+        box.disabled = true;
+        send.disabled = true;
+        box.placeholder = `${others[turn - 1]} is up…`;
+        document.getElementById('status').textContent = `▸ ${others[turn - 1]} is up`;
+        setTimeout(() => {
+          const w = botSays.find((x) => !said.has(x));
+          said.add(w);
+          say(turn, w);
+          next();
+        }, 500);
+      }
+      function submit() {
+        const a = box.value.trim().toLowerCase();
+        if (!a || turn !== 0) return;
+        d.sent = d.sent ? `${d.sent}|${a}` : a;
+        if (d.sent.split('|').filter((x) => x === a).length > 1) d.repeats = String(Number(d.repeats) + 1);
+        box.value = '';
+        if (!valid.includes(a) || said.has(a)) {
+          document.getElementById('reject').textContent = `“${a}”: ${said.has(a) ? 'already said' : 'not in this category'}`;
+          return;
+        }
+        document.getElementById('reject').textContent = '';
+        said.add(a);
+        say(0, a);
+        clearTimeout(timer);
+        mine++;
+        d.passed = String(mine);
+        next();
+      }
+      send.addEventListener('click', submit);
+      box.addEventListener('input', () => (document.getElementById('reject').textContent = ''));
+      document.getElementById('start').addEventListener('click', () => {
+        root.dataset.mode = 'round';
+        root.dataset.phase = 'answering';
+        document.getElementById('prompt').textContent = 'Name a fruit';
+        turn = 1;
+        play();
+      });
+    </script>
+  </body>
+</html>

@@ -14,6 +14,8 @@ export interface GuessInput {
   tried: Tried[];
   /** How many guesses to ask for. */
   count: number;
+  /** 'rare': the daily dive (rarer scores more). 'any': a turn game where any valid answer counts. */
+  style?: 'rare' | 'any';
 }
 
 export const GUESS_SYSTEM = `You play a daily word game where each prompt asks for one example of a category ("Name a type of coffee or tea"). An answer only counts if it is a real, valid member of the category (the game checks it against its own list and may ask for a spelling fix). The fewer players who gave the same answer, the more it scores:
@@ -30,6 +32,18 @@ Reply with a ranked list of guesses, best expected score first:
 - Use the usual English name and spelling, 1-4 words, no explanations, no brand names unless the category asks for brands.
 - Make the last two guesses safe, common answers, so the prompt does not end with nothing.
 - Never repeat or rephrase a guess listed as already tried, and avoid near-duplicates of each other.`;
+
+/** Puffer Party-style turn games: any valid answer passes, but one already said by anyone is rejected. */
+export const PARTY_SYSTEM = `You play a fast multiplayer category game: players take turns naming one example of a category ("Name a kitchen utensil"); a valid answer that nobody has said yet in this category passes the turn on, and the clock is short.
+
+Reply with a ranked list of answers to try in order:
+- Every answer must clearly and unambiguously belong to the category, in its usual English name and spelling, 1-3 words.
+- Others will take the most obvious answers first, so after two or three safe picks prefer valid answers that are less likely to have been said, without becoming doubtful.
+- Never repeat or rephrase an answer listed as already said or tried, and avoid near-duplicates of each other.`;
+
+export function guessSystem(input: GuessInput): string {
+  return input.style === 'any' ? PARTY_SYSTEM : GUESS_SYSTEM;
+}
 
 export function guessText(input: GuessInput): string {
   const lines = [`Prompt: ${input.prompt}`, `Give ${input.count} guesses.`];

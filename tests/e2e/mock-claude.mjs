@@ -124,6 +124,47 @@ const AGENT = [
       return plan([...bad.map((e) => A({ ref: e.ref })), ...bad.map((e) => A({ x: e.x, y: e.y })), A({ ref: find('7').ref })], false);
     },
   ],
+  // ---- Auto Fill & Submit ----
+  [
+    /practice quiz with feedback/,
+    ({ els, find, text }) => {
+      if (/Quiz complete/.test(text)) return done('finished the quiz');
+      const next = els.find((e) => e.name === 'Next');
+      if (next) return plan([A({ ref: next.ref })], true, 'next question');
+      const radios = els.filter((e) => e.role === 'radio');
+      const box = els.find((e) => e.role === 'textbox');
+      const actions = [];
+      const pick = (name) => {
+        const r = radios.find((x) => x.name === name);
+        if (!/checked/.test(r.flags)) actions.push(A({ ref: r.ref }));
+      };
+      const typeIn = (value) => box.value !== value && actions.push(A({ do: 'type', ref: box.ref, text: value }));
+      if (/Red Planet/.test(text)) pick('Mars');
+      else if (/symbol for gold/.test(text)) typeIn('Au');
+      // A wrong first answer: the feedback must make the planner change it.
+      else if (/smallest prime/.test(text)) pick(/Incorrect/.test(text) ? '2' : '1');
+      else if (/capital city of France/.test(text)) typeIn('Paris');
+      actions.push(A({ ref: find('Check').ref }));
+      return plan(actions, true, 'answered and checked');
+    },
+  ],
+  [
+    /two-page form with a rejected field/,
+    ({ els, find, text }) => {
+      const legs = els.find((e) => e.role === 'textbox');
+      if (legs) {
+        // Fixes the field only once the page has complained about it.
+        const actions = /Must be a number/.test(text) && legs.value !== '8' ? [A({ do: 'type', ref: legs.ref, text: '8' })] : [];
+        return plan([...actions, A({ ref: find('Next').ref })], true, 'page 1');
+      }
+      const planet = els.find((e) => e.role === 'dropdown');
+      if (planet) {
+        const actions = /^Jupiter/.test(planet.value ?? '') ? [] : [A({ do: 'select', ref: planet.ref, text: 'Jupiter' })];
+        return plan([...actions, A({ ref: find('Submit').ref })], true, 'page 2');
+      }
+      return done('submitted');
+    },
+  ],
   // Pages the structured path handles; reached here only when a test forces the general mode.
   [
     /date and time questions/,
@@ -170,6 +211,15 @@ const GUESSES = {
   void: ['Vantablack', 'Umbra', 'Eigengrau'],
   bird: ['Shoebill', 'Kakapo', 'Potoo', 'Frogmouth', 'Hoopoe', 'Takahe', 'Kagu', 'Sunbittern', 'Oilbird', 'Seriema', 'Mesite', 'Hoatzin', 'Robin', 'Sparrow'],
 };
+/** Turn and word games ("Name a colour"): any valid answer counts. */
+const WORDS = { colour: ['Red', 'Teal'], planet: ['Mars'], citrus: ['Lime'], fruit: ['Apple', 'Banana', 'Kiwi', 'Cherry', 'Mango', 'Papaya', 'Lychee', 'Guava'] };
+function words(text) {
+  const prompt = ((text.match(/^Prompt: (.*)$/m) ?? [])[1] ?? '').toLowerCase();
+  const tried = new Set([...text.matchAll(/^- (.*?) -> /gm)].map((m) => m[1].toLowerCase()));
+  const list = Object.entries(WORDS).find(([k]) => prompt.includes(k))?.[1] ?? [];
+  return { guesses: list.filter((g) => !tried.has(g.toLowerCase())) };
+}
+
 function guesses(text) {
   const prompt = (text.match(/^Prompt: (.*)$/m) ?? [])[1] ?? '';
   const count = Number((text.match(/^Give (\d+) guesses/m) ?? [])[1] ?? 99);
@@ -180,6 +230,7 @@ function guesses(text) {
 
 export function solve(system, text) {
   if (/^You play a daily word game/.test(system)) return guesses(text);
+  if (/^You play a fast multiplayer/.test(system)) return words(text);
   if (!/^You operate/.test(system)) return fastPath(text);
   const title = (text.match(/^(?:Web page|Phone screen): (.*)$/m) ?? [])[1] ?? '';
   const els = parseOutline(text);
@@ -203,7 +254,9 @@ function bridged(dir, body, system, text, parts) {
   const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
   const title = (text.match(/^(?:Web page|Phone screen): (.*?)(?: \(http.*)?$/m) ?? [])[1] ?? '';
   const turns = (text.match(/^\d+\. /gm) ?? []).length;
-  const key = agent ? `agent-${slug(title)}-h${/Your earlier actions/.test(text) ? turns : 0}` : `fast-${slug((text.match(/^Question: (.*)$/m) ?? [])[1] ?? 'q')}`;
+  // The outline is part of the key: Auto Fill & Submit asks about many screens in one run.
+  const screen = [...(text.match(/Outline:[\s\S]*/)?.[0] ?? '')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 0) >>> 0;
+  const key = agent ? `agent-${slug(title)}-h${/Your earlier actions/.test(text) ? turns : 0}-${screen.toString(36)}` : `fast-${slug((text.match(/^Question: (.*)$/m) ?? [])[1] ?? 'q')}`;
   const answer = path.join(dir, `${key}.json`);
   if (fs.existsSync(answer)) return JSON.parse(fs.readFileSync(answer, 'utf8'));
   fs.mkdirSync(dir, { recursive: true });
@@ -241,7 +294,8 @@ export function startMock(port, bridge) {
       const text = typeof parts === 'string' ? parts : parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
       const images = typeof parts === 'string' ? 0 : parts.filter((p) => p.type === 'image').length;
       reply = bridge ? bridged(bridge, body, system, text, parts) : solve(system, text);
-      log.push({ agent: /^You operate/.test(system), images, text, reply });
+      const image = typeof parts === 'string' ? null : parts.find((p) => p.type === 'image')?.source?.data ?? null;
+      log.push({ agent: /^You operate/.test(system), images, image, text, reply });
     } catch (e) {
       return res.writeHead(400, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: String(e) } }));
     }

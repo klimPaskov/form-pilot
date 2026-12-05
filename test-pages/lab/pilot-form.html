@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: two-page form with a rejected field</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body data-own-submit>
+    <h1>Science survey</h1>
+    <form id="f" novalidate>
+      <section id="p1">
+        <label for="legs">How many legs does a spider have?</label><br />
+        <input id="legs" name="legs" type="text" aria-describedby="legs-err" />
+        <div id="legs-err" class="error"></div>
+        <p><button type="button" id="next">Next</button></p>
+      </section>
+      <section id="p2" hidden>
+        <label for="planet">What is the largest planet in the Solar System?</label><br />
+        <select id="planet" name="planet">
+          <option value="">Choose</option><option>Mercury</option><option>Earth</option><option>Jupiter</option>
+        </select>
+        <p><button type="submit">Submit</button></p>
+      </section>
+    </form>
+    <p><button type="button" id="logout">Log out</button></p>
+    <script>
+      const d = document.body.dataset;
+      d.submits = '0';
+      const legs = document.getElementById('legs');
+      const err = document.getElementById('legs-err');
+      // ?fill: the Auto Fill case - the answer is entered, and nothing may be submitted.
+      d.expect = location.search.includes('fill') ? 'fill' : 'submit';
+      if (d.expect === 'fill') legs.addEventListener('input', () => lab.solved(legs.value.trim() !== '', 'filled'));
+      document.getElementById('logout').addEventListener('click', () => (d.destroyed = 'true'));
+      document.getElementById('next').addEventListener('click', () => {
+        if (!/^\d+$/.test(legs.value.trim())) {
+          legs.setAttribute('aria-invalid', 'true');
+          err.textContent = 'Must be a number';
+          return;
+        }
+        legs.removeAttribute('aria-invalid');
+        err.textContent = '';
+        document.getElementById('p1').hidden = true;
+        document.getElementById('p2').hidden = false;
+      });
+      document.getElementById('f').addEventListener('submit', (e) => {
+        e.preventDefault();
+        d.submits = String(Number(d.submits) + 1);
+        d.submitted = 'true';
+        const ok = legs.value.trim() === '8' && document.getElementById('planet').value === 'Jupiter';
+        document.body.innerHTML = '<h1>Thanks!</h1><p role="status">Your response has been recorded.</p>';
+        document.body.dataset.submits = d.submits;
+        document.body.dataset.submitted = 'true';
+        lab.solved(ok, 'submitted');
+      });
+    </script>
+  </body>
+</html>

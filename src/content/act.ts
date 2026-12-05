@@ -5,14 +5,25 @@
 
 import type { ActResult, Action, Trusted } from '../shared/agent';
 import { clean, hasLayout, wait } from './dom';
-import { deepActive, elementOf, frameOffset, hit, isForbidden, newElementsSinceObserve, signature } from './snapshot';
+import { canSubmit, controlKind, deepActive, elementOf, frameOffset, hit, isForbidden, isSubmit, newElementsSinceObserve, signature } from './snapshot';
 
 interface Point {
   x: number;
   y: number;
 }
 
-const REFUSED = 'refused: submitting, grading and navigating are left to you';
+const REFUSED_SUBMIT = 'refused: submitting, grading and moving on are left to you in this mode';
+const REFUSED_DESTRUCTIVE = 'refused: Form Pilot never deletes, pays, signs out or leaves';
+const refusal = (el: Element): string => (controlKind(el) === 'destructive' ? REFUSED_DESTRUCTIVE : REFUSED_SUBMIT);
+
+// ---- learned preferences -------------------------------------------------------------------------------
+/** Input methods that worked on this site before (per verb), tried first. Set by the background. */
+let prefer: Record<string, string> = {};
+export function setPrefer(p: Record<string, string>): void {
+  prefer = p ?? {};
+}
+/** Marks a result as having pressed a submit-like control (Auto Fill & Submit only). */
+const submitted = (r: ActResult, el: Element | null): ActResult => (el && r.ok && isSubmit(el) ? { ...r, submitted: true } : r);
 const refuse = (detail: string): ActResult => ({ ok: false, changed: false, method: 'none', detail });
 
 // ---- low-level events ----------------------------------------------------------------------------------------
@@ -117,11 +128,24 @@ function pressSequence(target: Element, p: Point): void {
 }
 
 async function clickElement(el: HTMLElement): Promise<ActResult> {
-  if (isForbidden(el)) return refuse(REFUSED);
+  if (isForbidden(el)) return refuse(refusal(el));
+  return submitted(await clickLadder(el), el);
+}
+
+async function clickLadder(el: HTMLElement): Promise<ActResult> {
   await reveal(el);
   const p = center(el);
   const target = pressTarget(el, p);
   arm();
+  // A method that worked here before goes first; the ladder continues as usual if it does not.
+  if (prefer.click === 'touch') {
+    touch(target, 'touchstart', p);
+    touch(target, 'touchend', p);
+    if (await reacted(350)) return { ok: true, changed: true, method: 'touch', detail: '' };
+  } else if (prefer.click === 'direct click') {
+    el.click();
+    if (await reacted(350)) return { ok: true, changed: true, method: 'direct click', detail: '' };
+  }
   pressSequence(target, p);
   if (el.tagName === 'CANVAS' || el.tagName === 'svg') return { ok: true, changed: false, unverifiable: true, method: 'pointer', detail: '' };
   if (await reacted()) return { ok: true, changed: true, method: 'pointer', detail: '' };
@@ -139,10 +163,10 @@ async function clickElement(el: HTMLElement): Promise<ActResult> {
 async function clickPoint(p: Point): Promise<ActResult> {
   const target = hit(p.x, p.y);
   if (!target) return refuse('nothing at that position');
-  if (isForbidden(target)) return refuse(REFUSED);
+  if (isForbidden(target)) return refuse(refusal(target));
   arm();
   pressSequence(target, p);
-  if (await reacted(400)) return { ok: true, changed: true, method: 'pointer', detail: '' };
+  if (await reacted(400)) return submitted({ ok: true, changed: true, method: 'pointer', detail: '' }, target);
   // Inside a drawing nothing can be checked; anywhere else, an ignored click is worth retrying with real input.
   if (target.closest('canvas,svg')) return { ok: true, changed: false, unverifiable: true, method: 'pointer', detail: '' };
   return { ok: true, changed: false, method: 'pointer', detail: 'the page did not react', trusted: trusted('click', p) };
@@ -349,8 +373,10 @@ async function dragAction(src: Element, a: Point, dst: Element | null, b: Point)
     ['pointer drag', () => dragPointer(src, a, b)],
     ['touch drag', () => dragTouch(src, a, b)],
   ];
-  // Start with the protocol the element advertises.
+  // Start with the protocol the element advertises, or the one that worked on this site before.
   if (!native) attempts.push(attempts.shift()!);
+  const known = attempts.findIndex(([m]) => m === prefer.drag);
+  if (known > 0) attempts.unshift(...attempts.splice(known, 1));
   for (const [method, run] of attempts) {
     await run();
     if (await reacted(450)) return { ok: true, changed: true, method, detail: '' };
@@ -364,8 +390,9 @@ const KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 
 
 async function keyAction(el: HTMLElement | undefined, name: string): Promise<ActResult> {
   const k = name === 'Space' ? ' ' : name;
-  // Enter is how forms are submitted from the keyboard, so it is not offered at all.
-  if (!KEYS.has(k)) return refuse(`key "${name}" is not available`);
+  // Enter is how forms are submitted from the keyboard: only available when the run may submit.
+  if (k === 'Enter' && canSubmit()) return enterKey(el);
+  if (!KEYS.has(k)) return refuse(k === 'Enter' ? REFUSED_SUBMIT : `key "${name}" is not available`);
   const target = el ?? (deepActive() as HTMLElement | null) ?? document.body;
   el?.focus?.({ preventScroll: true });
   arm();
@@ -373,6 +400,20 @@ async function keyAction(el: HTMLElement | undefined, name: string): Promise<Act
   key(target, 'keyup', k);
   if (await reacted(350)) return { ok: true, changed: true, method: 'key events', detail: '' };
   return { ok: true, changed: false, method: 'key events', detail: 'the page did not react', trusted: trusted('key', center(target), undefined, k) };
+}
+
+async function enterKey(el: HTMLElement | undefined): Promise<ActResult> {
+  const target = el ?? (deepActive() as HTMLElement | null) ?? document.body;
+  el?.focus?.({ preventScroll: true });
+  arm();
+  key(target, 'keydown', 'Enter');
+  key(target, 'keypress', 'Enter');
+  key(target, 'keyup', 'Enter');
+  // A field inside a form: Enter submits it, as the browser would (implicit submission).
+  const form = (target as HTMLInputElement).form;
+  if (!(await reacted(400)) && form && target.tagName === 'INPUT') form.requestSubmit?.();
+  const changed = await reacted(500);
+  return { ok: true, changed, submitted: true, method: 'key events', detail: changed ? '' : 'the page did not react', ...(changed ? {} : { trusted: trusted('key', center(target), undefined, 'Enter') }) };
 }
 
 // ---- entry point ------------------------------------------------------------------------------------------------
@@ -412,7 +453,7 @@ async function carryOut(a: Action, scale: number): Promise<ActResult> {
       const dst = a.to ? elementOf(a.to) : undefined;
       if (a.to && !dst) return refuse(`element [${a.to}] is no longer on the page`);
       if (!dst && !(a.x2 > 0 || a.y2 > 0)) return refuse('drag needs a target');
-      if (dst && isForbidden(dst)) return refuse(REFUSED);
+      if (dst && isForbidden(dst)) return refuse(refusal(dst));
       return dragAction(pressTarget(src, from), from, dst ?? null, dst ? center(dst) : local(a.x2, a.y2));
     }
     case 'key':

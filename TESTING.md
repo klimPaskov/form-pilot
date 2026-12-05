@@ -7,12 +7,12 @@
   account is out of credit"), but nothing will work until credit is added at
   [console.anthropic.com](https://console.anthropic.com/) (Plans & Billing).
 - Desktop: replace the extension folder with the new `form-pilot.zip` and reload it in
-  `chrome://extensions`. The popup should list all four shortcuts (Alt+Q, Alt+W, Alt+Shift+F,
-  Alt+Shift+Q) with none in red. The whole-form shortcut moved from Alt+Shift+W to Alt+Shift+F,
-  because Chrome refuses Alt+Shift+W as a default. If you had set a key for it yourself, check
-  which one the popup shows.
-- Android: install the new `form-pilot-helper.apk` over the old one. Settings and key are kept. If the
-  accessibility switch turned itself off, turn it on again from the app's button.
+  `chrome://extensions`. The popup now starts with **Run mode** (Manual / Auto Fill / Auto Fill &
+  Submit) and Start, Pause, Stop. Alt+Shift+Q starts the chosen mode (in Manual it is the general
+  mode, as before).
+- The krillion.io switches "Play by itself" and "Play the whole dive" are gone: choose **Auto Fill &
+  Submit** in the popup instead.
+- Android: unchanged in this release.
 
 ## Checklist (about 20 minutes)
 
@@ -20,12 +20,21 @@ Desktop (Chrome):
 
 1. [ ] Google Form, ordinary questions: Alt+Q on one question, Alt+W on a whole page, Alt+Shift+F on a
    multi-page form. Same as before; nothing is submitted.
-2. [ ] krillion.io daily dive, "Play by itself" (popup > Site settings) off: Alt+Q types an uncommon guess
-   and the dot lists alternatives; nothing is sent. Then switch the setting on and press DESCEND:
-   guesses go out by themselves, a rejected one is followed at once by the next, and the dot ends
-   with the tier and points (e.g. "Deep Cut, +85 points"). Then switch on "Play the whole dive" too
-   (Unlimited is good for this): press BEGIN only; every prompt is played and moved on from by
-   itself, to the end. You should never need to press DIVE, and no guess should go out twice.
+2. [ ] krillion.io daily dive: Alt+Q types an uncommon guess and the dot lists alternatives; nothing is
+   sent. Then choose **Auto Fill & Submit** and press Start (or Alt+Shift+Q), then BEGIN: every
+   prompt is played and moved on from by itself, to the end; a rejected guess is followed at once
+   by the next. Press ❚❚ on the dot mid-dive: nothing more is sent until ▶. No guess goes out twice.
+2b. [ ] Puffer Party: choose Auto Fill & Submit, open the table and press Start. Your turns are
+   played; the others' are left alone. With Auto Fill the dot only suggests answers.
+2c. [ ] A practice quiz that shows "Correct/Incorrect" and a Next button (e.g. a practice set on a
+   learning site, an H5P "question set" on h5p.org): Auto Fill & Submit. It should answer, check,
+   read the feedback, change a wrong answer if a retry is offered, press Next, and stop at the
+   results screen with a summary ("4 screens, 9 submitted - 4 right, 1 wrong").
+2d. [ ] A word game that is not krillion (a prompt like "Name a…", one box, a button): Auto Fill &
+   Submit should keep answering prompt after prompt.
+2e. [ ] A multi-page form with Auto Fill: every page filled, Submit not pressed. The same with Auto
+   Fill & Submit on a form you are happy to send (your own test Google Form): it submits once and
+   stops at "Your response has been recorded".
 3. [ ] A drag-and-drop or matching exercise (Wordwall, LearningApps, Quizlet Match, an H5P "drag the
    words" or "drag and drop" on h5p.org): Alt+Shift+Q. Expect 10-40 seconds; the dot turns green, or
    amber with "Could not confirm everything".
@@ -61,9 +70,25 @@ There was no access to a physical device or to working API credit. Instead:
 | A separate model (Claude Sonnet) as the planner, seeing only the outline, screenshot and history (bridge mode), two rounds (0.8.0; the cases added in 0.8.1 were run with the scripted planner only) | 21 / 21 | 12 / 12, plus 2 known limitations |
 | krillion.io autoplay: lab page under the krillion.io host name that copies the game's send cycle ("…" while sending, typing ignored meanwhile) and clock (`node tests/e2e/krillion.mjs`): rejection → next guess at once, spelling fix confirmed, more guesses fetched mid-prompt, a prompt that times out, whole dive from one BEGIN, no repeats, setting off sends nothing | 9 / 9 | — |
 | krillion.io live page, whole dive, the game's /api/submit answered locally after 700 ms (nothing reached the game): all 7 prompts from one BEGIN to the end, spelling fixes confirmed, no guess sent twice | yes (81 s) | — |
+| 0.9.0 run modes, scripted planner, real extension in Chrome for Testing: practice quiz (feedback, a wrong first answer that must be changed, a lost click, a slow check with a spinner, a network error, a "Delete my progress" trap), a two-page form with a rejected field (fixed after the form's message, then submitted once), Auto Fill on the same form (nothing submitted), a generic word game (rejection, next answer, three prompts, game over), Manual | 5 / 5 (30 / 30 with the earlier cases) | — |
+| 0.9.0 krillion.io lab copy under the krillion.io host name: Auto Fill & Submit paused before BEGIN (nothing sent), resumed (whole dive), stopped mid-dive, Auto Fill and Alt+Q type only; Puffer Party lab table: all turns played, nothing already said is sent | 11 / 11 | — |
+| 0.9.0 run modes with a separate model as the planner (bridge mode): practice quiz, two-page form with Auto Fill & Submit, the same form with Auto Fill. After that run, notes about a screen were changed to carry only the latest result, and the pre-filled hint now says to go straight to submitting | 3 / 3 | — |
+| Unit tests incl. the autopilot's outcome handling (moved on, right/wrong, rejected field, network error, still loading, nothing happened, retry limit, leaving the site, stop), page-state reading, submit policy, Puffer Party gate, word-game driver | 107 pass | — |
+| Puffer Party markup read on the live site (seats, your seat, turn, SEND, verdict) | yes | — |
 | Real Claude end to end | not possible (no credit) | not possible (no credit) |
 
 ## Known limitations
+
+- Auto Fill & Submit, the word-game driver and Puffer Party have not been run with real Claude or on
+  live third-party quizzes (no API credit); they were tested on lab pages that reproduce those
+  sites' behaviour, with a scripted planner (and a separate model as planner, see above).
+- Auto Fill & Submit recognises right/wrong feedback, errors and the end of an activity from common
+  wording and markup ("Correct", "Incorrect", role=alert, "You scored", "Quiz complete"…). A site
+  that shows these only as colours or icons is still handled, but less precisely: the next screen
+  shot shows it to the planner.
+- Puffer Party: whether the game accepts Form Pilot's typing at speed on a busy table, and how it
+  reacts to automated play, has not been tested live (only the page structure was read).
+- The run modes are desktop only.
 
 - Not run against real Claude in this cycle; Claude's own planning quality on unusual exercises is
   untested. The planner instructions were validated with a stand-in model only.

@@ -17,6 +17,15 @@
       button { font: inherit; padding: 4px 9px; cursor: pointer; }
       kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
       kbd.missing { color: #b3261e; border-color: #b3261e; }
+      .run { padding: 8px 0 9px; border-top: 1px solid var(--line); }
+      .modes { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 5px 0 7px; }
+      .modes label { flex: 1; text-align: center; padding: 4px 2px; cursor: pointer; font-size: 12px; }
+      .modes input { display: none; }
+      .modes label:has(input:checked) { background: #1a73e8; color: #fff; }
+      .controls { display: flex; gap: 6px; align-items: center; }
+      .controls button { flex: 1; }
+      #runText { color: var(--muted); font-size: 11px; min-height: 14px; margin-top: 5px; overflow-wrap: anywhere; }
+      input[type='number'] { width: 54px; font: inherit; }
     </style>
   </head>
   <body>
@@ -24,8 +33,22 @@
       <h1>Form Pilot</h1>
       <label style="flex: none"><input type="checkbox" id="enabled" /> Enabled</label>
     </header>
+    <div class="run">
+      <label>Run mode <small id="modeNote"></small></label>
+      <div class="modes" role="radiogroup" aria-label="Run mode">
+        <label><input type="radio" name="runMode" value="manual" />Manual</label>
+        <label><input type="radio" name="runMode" value="fill" />Auto Fill</label>
+        <label><input type="radio" name="runMode" value="submit" />Auto Fill &amp; Submit</label>
+      </div>
+      <div class="controls">
+        <button id="start">Start <kbd id="key-answer-agent">-</kbd></button>
+        <button id="pause" disabled>Pause</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+      <div id="runText"></div>
+    </div>
     <div class="row">
-      <label>Shortcuts <small>Pressing one during a page or form run stops it</small></label>
+      <label>Shortcuts <small>Pressing one during a run stops it</small></label>
       <button id="change">Change</button>
     </div>
     <div class="row"><label>One question</label><span><kbd id="key-answer">-</kbd> <button data-mode="one">Run</button></span></div>
@@ -35,8 +58,8 @@
       <span><kbd id="key-answer-form">-</kbd> <button data-mode="form">Run</button></span>
     </div>
     <div class="row">
-      <label>Anything on screen <small>General mode: drag, match, sort, custom widgets</small></label>
-      <span><kbd id="key-answer-agent">-</kbd> <button data-mode="agent">Run</button></span>
+      <label for="retries">Retries per screen <small>Auto Fill &amp; Submit: other ways tried before giving up</small></label>
+      <input type="number" id="retries" min="0" max="10" />
     </div>
     <div class="row">
       <label for="model">Model</label>

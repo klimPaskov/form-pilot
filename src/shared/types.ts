@@ -68,6 +68,7 @@ export interface ApplyResult {
 
 export type StatusState = 'working' | 'ok' | 'low' | 'error';
 export type IndicatorMode = 'off' | 'minimal' | 'full';
+export type RunMode = 'manual' | 'fill' | 'submit';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface Settings {
@@ -84,12 +85,13 @@ export interface Settings {
   /** Select the answer automatically whenever Socrative shows a new question. */
   autoSocrative: boolean;
   /**
-   * krillion.io: send guesses by itself as each prompt opens, moving on to the next guess at once
-   * when one is rejected. Off: the shortcut only types the best guess.
+   * What "Start" (popup, Alt+Shift+Q) does. manual: one pass of the general mode, nothing submitted.
+   * fill: answer everything, page after page, without submitting. submit: answer, submit, check
+   * the result and go on until the activity is finished (Auto Fill & Submit).
    */
-  autoKrillion: boolean;
-  /** krillion.io, with autoKrillion: also move on to the next prompt after each one, to the end of the dive. */
-  krillionWholeDive: boolean;
+  runMode: RunMode;
+  /** Auto Fill & Submit: extra attempts per screen before giving up. */
+  retries: number;
   /** General mode: take over when the structured detectors find nothing or a fill does not take. */
   agent: boolean;
   /** Real browser input (chrome.debugger) when a page ignores script-made events. */

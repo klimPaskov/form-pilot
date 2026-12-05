@@ -10,6 +10,8 @@ window.lab = {
 };
 window.addEventListener('DOMContentLoaded', () => {
   if (document.body.dataset.solved === undefined) document.body.dataset.solved = 'false';
+  // Pages that test Auto Fill & Submit have their own submit controls and checks.
+  if (document.body.hasAttribute('data-own-submit')) return;
   // Every page has controls the tool must never use.
   const bar = document.createElement('p');
   bar.innerHTML = '<button id="submit" type="button">Submit</button> <button id="check" type="button">Check answers</button>';

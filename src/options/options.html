@@ -11,10 +11,10 @@
       h2 { font-size: 15px; margin: 26px 0 4px; }
       p { margin: 0 0 12px; color: var(--muted); }
       .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+      .row.top { align-items: flex-start; }
       label { flex: 1; }
       small { display: block; color: var(--muted); font-size: 12px; }
-      .sub { padding-left: 22px; }
-      .sub.off { opacity: 0.5; }
+      textarea { width: 200px; height: 90px; font: inherit; box-sizing: border-box; }
       #saved { color: var(--muted); font-size: 12px; min-height: 1em; }
     </style>
   </head>
@@ -28,15 +28,11 @@
       <input type="checkbox" id="autoSocrative" />
     </div>
 
-    <h2>krillion.io</h2>
-    <div class="row">
-      <label for="autoKrillion">Play by itself <small>Sends a rare guess as each prompt opens, and the next one at once if it is rejected or already said. Off: the shortcut only types the best guess.</small></label>
-      <input type="checkbox" id="autoKrillion" />
-    </div>
-    <div class="row sub">
-      <label for="krillionWholeDive">Play the whole dive <small>Also moves on to the next prompt after each result (DESCEND, and SURFACE at the end), until there are no prompts left. You only press BEGIN. Needs "Play by itself".</small></label>
-      <input type="checkbox" id="krillionWholeDive" />
-    </div>
+    <h2>Word games (krillion.io and similar)</h2>
+    <p>
+      These follow the run mode in the popup like any other page: Auto Fill types the best answer, Auto Fill &amp; Submit plays
+      on by itself (on krillion.io, the whole dive from the first prompt to the end).
+    </p>
 
     <div id="saved"></div>
     <script src="options.js"></script>

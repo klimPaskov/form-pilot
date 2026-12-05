@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: word sprint</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body data-own-submit>
+    <h1>Word Sprint</h1>
+    <p>Name one thing in each category before the clock runs out. <span id="clock">30</span>s</p>
+    <div class="card"><div class="prompt" id="prompt"></div></div>
+    <input id="box" placeholder="type here" autocomplete="off" />
+    <button id="go" type="button">Go</button>
+    <div id="verdict" aria-live="polite"></div>
+    <script>
+      // Not krillion.io, but built like it: a category, one box, a button, a verdict. "Red" was
+      // already taken. Answers sent twice for a category are counted (must stay 0).
+      const rounds = [
+        { prompt: 'Name a colour', valid: ['teal', 'red'], taken: ['red'] },
+        { prompt: 'Name a planet', valid: ['mars', 'venus'], taken: [] },
+        { prompt: 'Name a citrus fruit', valid: ['lime', 'lemon'], taken: [] },
+      ];
+      const d = document.body.dataset;
+      d.repeats = '0';
+      let r = 0;
+      let seen = new Set();
+      let score = 0;
+      const box = document.getElementById('box');
+      const v = document.getElementById('verdict');
+      const prompt = document.getElementById('prompt');
+      let t = 30;
+      setInterval(() => (document.getElementById('clock').textContent = String(Math.max(0, --t))), 1000);
+      const show = () => {
+        if (!rounds[r]) {
+          document.querySelector('.card').remove();
+          box.remove();
+          document.getElementById('go').remove();
+          v.textContent = `Game over - you scored ${score}`;
+          lab.solved(score === 3 && d.repeats === '0', `score ${score}`);
+          return;
+        }
+        prompt.textContent = rounds[r].prompt;
+        seen = new Set();
+      };
+      box.addEventListener('input', () => (v.textContent = ''));
+      document.getElementById('go').addEventListener('click', () => {
+        const a = box.value.trim().toLowerCase();
+        if (!a) return;
+        if (seen.has(a)) d.repeats = String(Number(d.repeats) + 1);
+        seen.add(a);
+        box.value = '';
+        const round = rounds[r];
+        if (round.taken.includes(a)) return void (v.textContent = `"${a}": already taken - try another`);
+        if (!round.valid.includes(a)) return void (v.textContent = `"${a}" is not in the list`);
+        score++;
+        v.textContent = `Nice! +10`;
+        r++;
+        setTimeout(show, 400);
+      });
+      show();
+    </script>
+  </body>
+</html>

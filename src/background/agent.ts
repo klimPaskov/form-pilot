@@ -31,6 +31,12 @@ export interface AgentOptions {
   useScreenshots: boolean;
   hint?: string;
   surface?: PlanInput['surface'];
+  /** Auto Fill & Submit: submit-like controls may be pressed; the episode ends right after one is. */
+  submit?: boolean;
+  /** Awaited before every look and action: holds the loop while the run is paused. */
+  gate?: () => Promise<void>;
+  /** Called for every action that took effect, with the method that worked (to learn from). */
+  learn?: (action: Action, result: ActResult) => void;
 }
 
 export interface AgentReport {
@@ -44,6 +50,12 @@ export interface AgentReport {
   steps: number;
   note: string;
   confidence: Confidence;
+  /** A submit-like control was pressed (Auto Fill & Submit); its effect is for the caller to check. */
+  submitted: boolean;
+  /** What was pressed to submit, e.g. 'click [12]'. */
+  submitAction: string;
+  /** Every action and its outcome, for the next episode's history. */
+  history: string[];
 }
 
 export const MAX_STEPS = 6;
@@ -77,10 +89,12 @@ function outcome(r: ActResult): string {
 }
 
 export async function runAgent(io: AgentIO, opts: AgentOptions): Promise<AgentReport> {
-  const report: AgentReport = { done: false, blocked: false, empty: false, acted: 0, failed: 0, steps: 0, note: '', confidence: 'medium' };
   const history: string[] = [];
+  const report: AgentReport = { done: false, blocked: false, empty: false, acted: 0, failed: 0, steps: 0, note: '', confidence: 'medium', submitted: false, submitAction: '', history };
   try {
     for (let step = 1; step <= MAX_STEPS && !opts.cancelled(); step++) {
+      await opts.gate?.();
+      if (opts.cancelled()) break;
       const obs = await io.observe();
       const image = opts.useScreenshots ? await io.shot(obs).catch(() => null) : null;
       await io.unmark();
@@ -101,6 +115,7 @@ export async function runAgent(io: AgentIO, opts: AgentOptions): Promise<AgentRe
           history,
           hint: opts.hint,
           hasImage: !!image,
+          submit: !!opts.submit,
         },
         image,
       );
@@ -120,6 +135,8 @@ export async function runAgent(io: AgentIO, opts: AgentOptions): Promise<AgentRe
       let allTookEffect = true;
       const actions = plan.actions.slice(0, MAX_ACTIONS);
       for (let i = 0; i < actions.length && !opts.cancelled(); i++) {
+        await opts.gate?.();
+        if (opts.cancelled()) break;
         opts.progress(`Step ${step}: action ${i + 1} of ${actions.length}`);
         let result = await io.perform(actions[i]);
         if (result.ok && !result.changed && result.trusted && opts.allowTrusted) {
@@ -131,6 +148,15 @@ export async function runAgent(io: AgentIO, opts: AgentOptions): Promise<AgentRe
           }
         }
         history.push(`${describe(actions[i])}: ${outcome(result)}`);
+        if (result.changed) opts.learn?.(actions[i], result);
+        if (result.submitted) {
+          // Whatever was planned after a submission was decided before its result: stop here and
+          // let the caller read what the page says (next question, feedback, an error).
+          if (result.changed) report.acted++;
+          report.submitted = true;
+          report.submitAction = describe(actions[i]);
+          return report;
+        }
         if (result.appeared?.length && i < actions.length - 1) {
           // Something new is on screen (an open dropdown, a revealed question): the remaining planned
           // actions were decided without it and may now land on the wrong thing.

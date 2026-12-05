@@ -62,6 +62,8 @@ export interface ActResult {
   unverifiable?: boolean;
   /** Elements that appeared because of this action; the rest of a planned batch is then stale. */
   appeared?: string[];
+  /** The action pressed a submit-like control or Enter (Auto Fill & Submit only). */
+  submitted?: boolean;
 }
 
 export const NO_ACTION: Action = { do: 'wait', ref: 0, to: 0, text: '', x: 0, y: 0, x2: 0, y2: 0 };

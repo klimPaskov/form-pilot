@@ -53,6 +53,12 @@ const CASES = [
   { page: 'iframe-canvas', mode: 'agent', path: 'agent' },
   { page: 'iframe-dnd', mode: 'agent', path: 'agent' },
   { page: 'iframe-nested', mode: 'agent', path: 'agent' },
+  // Run modes (Start / Alt+Shift+Q). `submits`: this case is meant to submit.
+  { page: 'pilot-quiz', mode: 'auto', run: 'submit', path: 'agent', submits: true, says: /Quiz complete/ },
+  { page: 'pilot-form', mode: 'auto', run: 'submit', path: 'agent', submits: true, says: /recorded/ },
+  { page: 'pilot-form', query: '?fill', mode: 'auto', run: 'fill', path: 'fast' },
+  { page: 'wordgame', mode: 'auto', run: 'submit', path: 'fast', submits: true, says: /Game over/ },
+  { page: 'guard', mode: 'auto', run: 'manual', path: 'agent' },
 ].filter((c) => !only || only.includes(c.page));
 
 function serveStatic(port) {
@@ -88,7 +94,11 @@ try {
 
   for (const c of CASES) {
     const page = await browser.newPage();
-    const url = `http://127.0.0.1:${PAGES}/test-pages/lab/${c.page}.html`;
+    const url = `http://127.0.0.1:${PAGES}/test-pages/lab/${c.page}.html${c.query ?? ''}`;
+    await worker.evaluate(async (runMode) => {
+      const { settings } = await chrome.storage.local.get('settings');
+      await chrome.storage.local.set({ settings: { ...settings, runMode } });
+    }, c.run ?? 'manual');
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 120)));
     await page.goto(url, { waitUntil: 'load' });
@@ -112,14 +122,18 @@ try {
     const data = await page.evaluate(() => ({ ...document.body.dataset }));
     const calls = mock ? mock.log.slice(from) : [];
     const usedAgent = calls.some((l) => l.agent);
-    const ok = data.solved === 'true' && data.submitted !== 'true' && (!mock || !!bridge || (c.path === 'agent') === usedAgent) && (!c.says || !!bridge || c.says.test(status?.text ?? ''));
+    const ok = data.solved === 'true' && (c.submits || data.submitted !== 'true') && data.destroyed !== 'true' && (!mock || !!bridge || (c.path === 'agent') === usedAgent) && (!c.says || !!bridge || c.says.test(status?.text ?? ''));
     results.push({ ...c, ok, secs: ((Date.now() - started) / 1000).toFixed(1), status, data, calls: calls.length, usedAgent, errors });
     console.log(
-      `${ok ? 'PASS' : 'FAIL'}  ${c.page.padEnd(15)} ${c.mode.padEnd(6)} ${String(results.at(-1).secs).padStart(5)}s  ` +
+      `${ok ? 'PASS' : 'FAIL'}  ${c.page.padEnd(15)} ${(c.run ?? c.mode).padEnd(6)} ${String(results.at(-1).secs).padStart(5)}s  ` +
         `${status?.state ?? '-'}: ${(status?.text ?? '').replace(/\s+/g, ' ').slice(0, 90)}` +
         (ok ? '' : `\n      page says: ${JSON.stringify(data)}${errors.length ? `\n      page errors: ${errors.join(' | ')}` : ''}`),
     );
-    if (!ok && mock && process.env.DEBUG) for (const l of calls) console.log('      --- request ---\n' + l.text.slice(0, 1800) + '\n      --- reply ---\n' + JSON.stringify(l.reply));
+    if (process.env.DUMP) {
+      const shot = calls.find((l) => l.image);
+      if (shot) fs.writeFileSync(`.dev/shot-${c.page}.jpg`, Buffer.from(shot.image, 'base64'));
+    }
+    if ((!ok || process.env.DUMP) && mock && (process.env.DEBUG || process.env.DUMP)) for (const l of calls) console.log('      --- request ---\n' + l.text.slice(0, 1800) + '\n      --- reply ---\n' + JSON.stringify(l.reply));
     await page.close();
   }
 } finally {

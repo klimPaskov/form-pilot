@@ -43,11 +43,13 @@ async function click(tabId: number, x: number, y: number): Promise<void> {
   await mouse(tabId, 'mouseReleased', x, y, false);
 }
 
-const VK: Record<string, number> = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32 };
+const VK: Record<string, number> = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, Home: 36, End: 35, PageUp: 33, PageDown: 34, ' ': 32, Enter: 13 };
 
 async function press(tabId: number, key: string, extra: Record<string, unknown> = {}): Promise<void> {
   const base = { key, code: key === ' ' ? 'Space' : key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: VK[key] ?? key.toUpperCase().charCodeAt(0), ...extra };
-  await send(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+  // Enter only acts (submits, activates) as a keyDown carrying its text.
+  if (key === 'Enter') await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: String.fromCharCode(13), unmodifiedText: String.fromCharCode(13) });
+  else await send(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
   await send(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 }
 

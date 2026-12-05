@@ -28,9 +28,19 @@ const LEAF = new Set([...WIDGET_ROLES, 'dropdown', 'canvas', 'graphic']);
 const DRAG_HINT = /(^|[\s_-])(draggable|drag-item|dnd-item|sortable-item)([\s_-]|$)/i;
 const DROP_HINT = /(^|[\s_-])(dropzone|drop-zone|droppable|drop-target|drop-area)([\s_-]|$)/i;
 
-/** Controls that submit, grade or leave the page. The general mode never touches these. */
-export const FORBIDDEN =
-  /^(submit|send|finish|turn in|hand in|check( my)?( answers?| work)?|grade|done|complete|save|confirm|next|continue|skip|log ?out|sign ?out|delete|pay|buy|purchase)\b/i;
+/** Controls that submit, grade or move on. Refused unless the run may submit (Auto Fill & Submit). */
+export const ADVANCE = /^(submit|send|finish|turn in|hand in|check( my)?( answers?| work)?|grade|done|complete|save|confirm|next|continue|skip)\b/i;
+/** Controls that destroy, spend or leave. Never used, in any mode. */
+export const DESTRUCTIVE =
+  /^(log ?out|sign ?out|delete|remove|pay|buy|purchase|order|checkout|subscribe|unsubscribe|leave|quit|exit|close (my )?account|cancel (my )?(subscription|account|order)|reset)\b/i;
+
+// ---- run policy: what the executor may press ----------------------------------------------------------
+let submitAllowed = false;
+/** Auto Fill & Submit turns this on for the length of a run; everything else leaves it off. */
+export function setSubmitAllowed(on: boolean): void {
+  submitAllowed = on;
+}
+export const canSubmit = (): boolean => submitAllowed;
 
 // ---- element registry: refs stay stable for the lifetime of the page ---------------------------------
 const byRef = new Map<number, Element>();
@@ -191,14 +201,24 @@ function valueOf(el: Element, role: string): string | undefined {
   return undefined;
 }
 
-/** Whether using this element would submit, grade or navigate. */
-export function isForbidden(el: Element): boolean {
+/** What pressing this element would do: destroy/spend/leave, submit/move on, or neither. */
+export function controlKind(el: Element): 'destructive' | 'advance' | '' {
   const control = el.closest('button,input,[role=button],a') ?? el;
   const button = control as HTMLButtonElement;
-  if ((control.tagName === 'BUTTON' || control.tagName === 'INPUT') && button.type === 'submit' && !!button.form) return true;
   const label = clean(control.getAttribute('aria-label')) || clean(control.textContent) || clean(button.value);
-  return label.length <= 40 && FORBIDDEN.test(label);
+  if (label.length <= 40 && DESTRUCTIVE.test(label)) return 'destructive';
+  if ((control.tagName === 'BUTTON' || control.tagName === 'INPUT') && button.type === 'submit' && !!button.form) return 'advance';
+  return label.length <= 40 && ADVANCE.test(label) ? 'advance' : '';
 }
+
+/** Whether the executor must refuse this element under the current policy. */
+export function isForbidden(el: Element): boolean {
+  const kind = controlKind(el);
+  return kind === 'destructive' || (kind === 'advance' && !submitAllowed);
+}
+
+/** A press on this element submits (only reachable when submitting is allowed). */
+export const isSubmit = (el: Element): boolean => controlKind(el) === 'advance';
 
 function flagsOf(el: Element, role: string): string[] {
   const flags: string[] = [];
@@ -209,6 +229,7 @@ function flagsOf(el: Element, role: string): string[] {
   if (on('aria-expanded')) flags.push('expanded');
   if (role !== 'draggable' && el.getAttribute('draggable') === 'true') flags.push('draggable');
   if (isForbidden(el)) flags.push('forbidden');
+  else if (isSubmit(el)) flags.push('submit');
   return flags;
 }
 

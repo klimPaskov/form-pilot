@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Form Pilot",
-  "version": "0.8.4",
-  "description": "Answers the current form or quiz question with Claude, one question per shortcut press.",
+  "version": "0.9.0",
+  "description": "Answers forms, quizzes and exercises with Claude - one question at a time, or the whole activity on its own.",
   "permissions": [
     "scripting",
     "storage",
@@ -46,7 +46,7 @@
       "suggested_key": {
         "default": "Alt+Shift+Q"
       },
-      "description": "General mode: work on whatever is on screen (drag, match, sort, custom widgets)"
+      "description": "Start or stop the run mode chosen in the popup (Manual, Auto Fill, Auto Fill & Submit)"
     }
   }
 }

@@ -15,6 +15,8 @@ export interface PlanInput {
   /** An answer already worked out for a question that could not be filled in the simple way. */
   hint?: string;
   hasImage: boolean;
+  /** Auto Fill & Submit: the planner also submits and moves on (see SUBMIT_RULES). */
+  submit?: boolean;
 }
 
 export const AGENT_SYSTEM = `You operate a quiz, exercise or form on the user's screen: work out the correct answers, then enter them by emitting actions. Reply only with the JSON object.
@@ -26,7 +28,7 @@ Actions - use a ref whenever the element has one; set unused numbers to 0 and un
 - type {ref, text}: replace the content of a field or editor with text. Dates as YYYY-MM-DD, times as HH:MM (24-hour); the picker is operated for you.
 - select {ref, text}: choose the option called text in a dropdown.
 - drag {ref, to}, {ref to x2,y2} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take (in a list, dropping onto an item puts the dragged one in its place). Use x2,y2 when the target has no ref.
-- key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace.
+- key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace (and Enter, only when submitting is allowed).
 - scroll {y}: scroll by y pixels (positive is down) when the rest of the task is out of view.
 - wait: give the page a moment.
 
@@ -41,6 +43,20 @@ How to work:
 - note: one short sentence for the user saying what you answered, or why you are blocked. confidence: how sure you are that the answers are correct.`;
 
 const VERBS: Verb[] = ['click', 'type', 'select', 'drag', 'key', 'scroll', 'wait'];
+
+/** Replaces the "never submit" rule when the user chose Auto Fill & Submit. */
+export const SUBMIT_RULES = `Submitting is ON for this run (the user chose "Auto Fill & Submit" on a practice or test activity):
+- Once every answer on this screen is entered, press the control that submits, checks or moves on (marked (submit) in the outline, e.g. Submit, Check, Next, Continue) - exactly once, as the last action of your reply, with "final": true. You will then be shown what the page did.
+- If the screen shows the result of an earlier answer with a control to go on (Next, Continue), press that. If it says the answer was wrong and lets you try again, change the answer first, then submit again.
+- If a field was rejected (a message next to it), fix that field, then submit again.
+- If the whole activity is finished (final score, results, "complete") and nothing is left to answer, reply status "done".
+- Never press controls marked (forbidden): they delete, pay, sign out or leave.`;
+
+/** The system prompt for a run: with submitting allowed, the submit rules replace the "never submit" line. */
+export function agentSystem(submit: boolean): string {
+  if (!submit) return AGENT_SYSTEM;
+  return AGENT_SYSTEM.replace(/^- Never submit, send.*$/m, SUBMIT_RULES);
+}
 
 export const PLAN_SCHEMA: Record<string, unknown> = {
   type: 'object',
@@ -78,7 +94,8 @@ export function planText(input: PlanInput): string {
     input.hasImage ? `The screenshot is ${input.width}x${input.height} pixels.` : `No screenshot this time; the screen is ${input.width}x${input.height} pixels.`,
     `Outline:\n${input.outline || '(nothing readable - rely on the screenshot)'}`,
   ];
-  if (input.hint) parts.push(`Already worked out: ${input.hint}`);
+  if (input.hint) parts.push(input.submit ? `Notes from this run:
+${input.hint}` : `Already worked out: ${input.hint}`);
   if (input.history.length) parts.push(`Your earlier actions in this run:\n${input.history.map((h, i) => `${i + 1}. ${h}`).join('\n')}`);
   return parts.join('\n\n');
 }

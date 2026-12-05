@@ -2,8 +2,16 @@
 
 Answers form, quiz and exercise questions with Claude. It reads what is on the screen, works out the
 answer, and enters it — by ticking, typing, choosing, dragging, matching or ordering, whatever the
-page needs. **It never presses Submit, Check, Finish or Next on its own** (except Next in the
-explicit whole-form mode) — handing in is always left to you.
+page needs. It works one question at a time, or through a whole activity by itself:
+
+- **Manual** — a shortcut answers what is on screen; nothing is submitted.
+- **Auto Fill** — everything is answered, page after page, and nothing is submitted.
+- **Auto Fill & Submit** — for practice and test activities: it answers, submits, reads what the
+  page says (right, wrong, a rejected field, an error, still loading), recovers, and goes on to the
+  end. Start, pause, resume and stop from the popup or the dot on the page.
+
+Only Auto Fill & Submit ever presses Submit, Check, Next or Continue. No mode ever deletes, pays,
+signs out or leaves the activity.
 
 - **Desktop:** a Chrome extension, driven by keyboard shortcuts.
 - **Android:** a helper app that works on top of regular Chrome, driven by a floating dot.
@@ -44,21 +52,46 @@ Form Pilot card in `chrome://extensions`.
 | **Alt+Q** | Answers one question: the one your cursor is in, otherwise the first unanswered one on screen. Falls back to the general mode when there is no ordinary question. |
 | **Alt+W** | Answers every unanswered question on the page |
 | **Alt+Shift+F** | Answers every page of a multi-page form, pressing Next between pages; stops on the last page |
-| **Alt+Shift+Q** | General mode directly: works on whatever exercise is on screen |
+| **Alt+Shift+Q** | Starts (or stops) the run mode chosen in the popup — see below |
 
 - Questions that already have an answer are left alone. Clear an answer to have it redone.
 - Pressing any shortcut during a page, form or general run stops it.
 - On **Socrative**, the answer is selected automatically as each question appears (switch it off in
   Site settings). "Submit Answer" is still yours to press.
-- On **krillion.io** (the daily "rarest answer" dive), Form Pilot knows the scoring: the fewer players
-  give an answer, the more it scores, so it aims for valid but uncommon answers, with safe ones last.
-  Alt+Q types its best guess and lists alternatives. With **Play by itself** on (Site settings),
-  it sends guesses on its own as each prompt opens: when a guess is rejected (already said, not
-  valid, misspelt) the next one goes out at once, a spelling fix the game offers is confirmed, and
-  every guess and verdict is remembered so nothing is repeated. It keeps going until a guess lands
-  or the clock runs out, fetching more guesses before the list runs dry. Each guess waits until the
-  game has finished with the previous one. With **Play the whole dive** on as well, it also presses
-  DESCEND after each result (and SURFACE at the end): you press BEGIN and it plays every prompt.
+- **Word games** (krillion.io and pages built like it: a prompt such as "Name a fruit", one answer
+  box, a send button and a verdict) are recognised by their shape. Form Pilot asks for a ranked
+  list of answers at once, so a rejected one ("already said", "not a word") is followed by the next
+  without waiting, and an answer is never sent twice. On krillion.io's daily dive it aims for valid
+  but uncommon answers (rarer scores more) and confirms the game's spelling fixes.
+### Run modes
+
+Pick the mode in the popup, then press **Start** there or **Alt+Shift+Q** on the page.
+
+| Mode | What Start does |
+| --- | --- |
+| Manual | One pass of the general mode over what is on screen (drag, match, sort, custom widgets). Nothing submitted. |
+| Auto Fill | Every question on the page and the pages after it (pressing Next between pages). Nothing submitted. On a word game: types the best answer. |
+| Auto Fill & Submit | Each screen: answers it, presses its Submit/Check/Next, and checks the result before going on — to the final score. On krillion.io: the whole dive from BEGIN to the end. |
+
+While an automatic run is going, the dot on the page shows what it is doing with **pause** (❚❚),
+**resume** (▶) and **stop** (■) buttons; the popup has the same controls and the latest status.
+
+How Auto Fill & Submit stays safe and keeps going:
+
+- After every submission it reads the page again and tells apart: moved on, right, wrong, a rejected
+  field (with the form's message), a network or server error, still loading, and nothing at all.
+  The next attempt is told what happened, so it changes the answer, fixes the field, tries another
+  way to submit, or waits — rather than repeating itself.
+- A screen is submitted again only when the page asked for it (wrong answer with a retry, rejected
+  field, error, or the press visibly did nothing). If a submission is still loading after 12
+  seconds it stops rather than risk sending it twice.
+- **Retries per screen** (popup, default 3) limits the attempts on one screen. It also stops after
+  60 screens, if the page leaves the site it started on, or when the activity shows its result.
+- Input methods that worked on a site (touch instead of mouse, a particular kind of drag, real
+  input) are remembered for that site and tried first next time.
+- Multiplayer word games: in krillion.io's Puffer Party, Auto Fill & Submit plays your turns; Auto
+  Fill only suggests answers on the dot.
+
 - A small dot in the bottom-right corner shows progress: grey while working, green when done, amber
   for low confidence or "could not confirm everything", red with a short message on a problem.
 - All four shortcuts are set when the extension is installed or updated. Chrome leaves one empty if
@@ -72,10 +105,10 @@ the browser. It is released right afterwards. Switch it off in the popup ("Real 
 if you prefer.
 
 The popup (extension icon) has the settings: on/off, model, effort, indicator style, explanations,
-web search, screenshot fallback, general mode, real input, floating button, API key, and a Run
-button for each mode. Settings for particular websites (Socrative auto mode, krillion.io autoplay
-and the whole dive) are on a separate **Site settings** page: the last row of the popup, or Extension options in
-`chrome://extensions`.
+web search, screenshot fallback, general mode, real input, floating button, API key, the run mode
+with its controls, and a Run button for each shortcut. Settings for particular websites (Socrative
+auto mode) are on a separate **Site settings** page:
+the last row of the popup, or Extension options in `chrome://extensions`.
 
 ## Install on Android
 
@@ -116,15 +149,19 @@ time picker's typing mode), then pressing its Set button, which only closes the 
 - General mode: the visible text of the page, a list of the elements that can be used, and a
   screenshot of the screen (the floating dot and the browser's address bar are visible in it on
   Android). Nothing is sent from other tabs or other apps.
-- The extension's page script is injected only when you press a shortcut (or, with an auto setting
-  on, on Socrative or krillion.io). On krillion.io only the prompt and the guesses tried so far are
-  sent. The Android helper reads the screen only when you use the dot, or in an auto mode on
+- The extension's page script is injected only when you press a shortcut or Start (or, with the
+  auto setting on, on Socrative). On word games only the prompt and the answers tried so far are
+  sent. Auto Fill & Submit stores, per site, which input methods worked (no page content). The Android helper reads the screen only when you use the dot, or in an auto mode on
   Socrative or Google Forms.
 - Your API key is stored only on your device.
 
 ## Limits
 
 - Claude can be wrong. Amber means low confidence or unconfirmed: check those.
+- The run modes (Auto Fill, Auto Fill & Submit) are on the computer only for now; the Android
+  helper works as before (tap, hold, auto modes).
+- Auto Fill & Submit is meant for practice and test activities you are allowed to automate. It
+  cannot know whether an activity counts for something; that is yours to judge.
 - When a form shows an error about an entered answer ("Must be a number"), the dot turns amber with
   the form's message; the answer is left in place for you to fix.
 - File uploads are left to you everywhere. On Android, time questions made of separate hour and
@@ -160,6 +197,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and the reasonin
 | --- | --- | --- |
 | Shortcut controller | `src/background/index.ts` | Shortcuts, single-flight guard, routing between the engines, frames |
 | General mode loop | `src/background/agent.ts` | Observe, plan, act, verify, re-plan |
+| Auto Fill & Submit | `src/background/autopilot.ts`, `src/content/state.ts` | Screen by screen: answer, submit, classify the result, recover, finish |
+| Word games | `src/background/quickbox.ts`, `src/content/quickbox.ts`, `krillion.ts`, `party.ts` | Answer-box games in general; krillion.io's dive and Puffer Party exactly |
 | Real input | `src/background/cdp.ts` | Browser-generated input through `chrome.debugger`, on demand |
 | Screen understanding | `src/content/snapshot.ts` | Outline of text and numbered elements; numbered marks for the screenshot |
 | Action executor | `src/content/act.ts` | Ladders of input methods per action, each checked against the page |

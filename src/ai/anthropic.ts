@@ -3,8 +3,8 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import type { Settings } from '../shared/types';
-import { AGENT_SYSTEM, parsePlan, PLAN_SCHEMA, planText } from './agent-prompt';
-import { GUESS_SCHEMA, GUESS_SYSTEM, guessText, parseGuesses } from './guess-prompt';
+import { agentSystem, parsePlan, PLAN_SCHEMA, planText } from './agent-prompt';
+import { GUESS_SCHEMA, guessSystem, guessText, parseGuesses } from './guess-prompt';
 import { answerSchema, parseAnswer, SYSTEM, userText } from './prompt';
 import { ProviderError, type ImageInput, type Provider } from './provider';
 
@@ -96,7 +96,7 @@ export function createAnthropicProvider(deps: { fetch?: typeof fetch; maxRetries
     async guess(input, s, opts = {}) {
       // The clock is running: answer quickly. Low effort and no web search keep a reply to a few seconds.
       const fast: Settings = { ...s, effort: 'low', webSearch: false };
-      const res = await request(fast, GUESS_SYSTEM, [{ type: 'text', text: guessText(input) }], GUESS_SCHEMA as unknown as Record<string, unknown>, !!opts.plain);
+      const res = await request(fast, guessSystem(input), [{ type: 'text', text: guessText(input) }], GUESS_SCHEMA as unknown as Record<string, unknown>, !!opts.plain);
       try {
         return { guesses: parseGuesses(res.text, input.tried), plain: res.plain };
       } catch (e) {
@@ -106,7 +106,7 @@ export function createAnthropicProvider(deps: { fetch?: typeof fetch; maxRetries
 
     async plan(input, image, s, opts = {}) {
       const content: Content = [...(image ? picture(image) : []), { type: 'text', text: planText(input) }];
-      const res = await request(s, AGENT_SYSTEM, content, PLAN_SCHEMA, !!opts.plain);
+      const res = await request(s, agentSystem(!!input.submit), content, PLAN_SCHEMA, !!opts.plain);
       try {
         return { plan: parsePlan(res.text), plain: res.plain };
       } catch (e) {

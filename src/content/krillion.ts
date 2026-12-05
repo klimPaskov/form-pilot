@@ -15,6 +15,7 @@
 
 import { typeInto } from './act';
 import { clean, wait } from './dom';
+import { isParty } from './party';
 
 export type KrPhase = 'intro' | 'preview' | 'answering' | 'feedback' | 'done' | 'unknown';
 
@@ -35,7 +36,11 @@ export type KrOutcome =
   /** No verdict. `notSent`: the guess certainly did not go out (the game was busy or ignored it). */
   | { kind: 'stuck'; notSent: boolean };
 
-export const isKrillion = (host = location.hostname): boolean => /(^|\.)krillion\.io$/.test(host);
+/**
+ * Puffer Party (krillion.io/party) reuses some of the dive's markup but is a different game: it has
+ * its own module (party.ts), so the dive code must not take it for a dive.
+ */
+export const isKrillion = (host = location.hostname): boolean => /(^|\.)krillion\.io$/.test(host) && !isParty();
 
 const root = (): HTMLElement | null => document.querySelector<HTMLElement>('.ds-root');
 const input = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('input[aria-label="Your answer"]');
