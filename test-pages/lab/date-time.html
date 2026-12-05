@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: date and time questions</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <!-- Native date and time fields, as in Google Forms' "Date" / "Time" questions when shown as plain inputs. -->
+    <h1>History quiz</h1>
+    <label>On what date did the Berlin Wall fall? <input id="d" type="date" /></label>
+    <p></p>
+    <label>At what time (24-hour) did the Apollo 11 lunar module land, in UTC? <input id="t" type="time" /></label>
+    <script>
+      const d = document.getElementById('d');
+      const t = document.getElementById('t');
+      const check = () => lab.solved(d.value === '1989-11-09' && t.value === '20:17', `${d.value} ${t.value}`);
+      for (const el of [d, t]) for (const ev of ['input', 'change']) el.addEventListener(ev, check);
+    </script>
+  </body>
+</html>

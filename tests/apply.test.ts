@@ -75,4 +75,33 @@ describe('answer insertion', () => {
     await applyAnswer(current(), { ...base, choices: [1] });
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it("reports the page's own error message about the answer", async () => {
+    page(`<div role="listitem"><div>How many legs does a spider have?</div>
+      <input type="text" aria-label="Your answer" aria-describedby="err">
+      <div id="err" role="alert"></div></div>`);
+    const input = document.querySelector('input')!;
+    input.addEventListener('input', () => {
+      const bad = !/^\d+$/.test(input.value);
+      input.setAttribute('aria-invalid', String(bad));
+      document.getElementById('err')!.textContent = bad ? 'Must be a number' : '';
+    });
+    const res = await applyAnswer(current(), { ...base, texts: ['eight'] });
+    expect(res.ok).toBe(true);
+    expect(res.rejected).toBe('Must be a number');
+  });
+
+  it("reports the browser's own constraint failure", async () => {
+    page(`<label>Year the Berlin Wall fell <input type="number" min="1900" max="2000"></label>`);
+    const res = await applyAnswer(current(), { ...base, texts: ['2089'] });
+    expect(res.ok).toBe(true);
+    expect(res.rejected).toBeTruthy();
+  });
+
+  it('ignores error elements that are hidden', async () => {
+    page(`<div role="listitem"><div>Name a planet</div><input type="text" aria-label="Answer">
+      <div role="alert" style="display:none">This is a required question</div></div>`);
+    const res = await applyAnswer(current(), { ...base, texts: ['Mars'] });
+    expect(res.rejected).toBeUndefined();
+  });
 });

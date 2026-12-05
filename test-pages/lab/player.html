@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Course player</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body style="margin: 0; padding: 12px; background: #eef">
+    <p>Player - activity 2 of 3</p>
+    <iframe id="ex" width="780" height="430" style="border: 2px solid #557; margin-left: 25px"></iframe>
+    <script>
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      document.getElementById('ex').src = `${location.protocol}//${other}:${location.port}/test-pages/lab/dnd-native.html`;
+    </script>
+  </body>
+</html>

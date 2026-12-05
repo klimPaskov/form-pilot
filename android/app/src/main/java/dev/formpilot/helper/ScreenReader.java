@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 final class ScreenReader {
     private ScreenReader() {}
 
-    private enum Type { TEXT, HEADING, IMAGE, RADIO, CHECK, EDIT, OPTION, STRUCTURED, OTHER_CONTROL }
+    private enum Type { TEXT, HEADING, IMAGE, RADIO, CHECK, EDIT, OPTION, STRUCTURED, DATE, TIME, OTHER_CONTROL }
 
     private static final class Item {
         Type type;
@@ -155,9 +155,11 @@ final class ScreenReader {
                     if (!underHeading) context.setLength(0);
                     break;
                 }
+                case DATE:
+                case TIME:
                 case EDIT: {
                     Question q = new Question();
-                    q.kind = Question.Kind.TEXT;
+                    q.kind = it.type == Type.DATE ? Question.Kind.DATE : it.type == Type.TIME ? Question.Kind.TIME : Question.Kind.TEXT;
                     q.nodes.add(it.node);
                     q.prompt = prompt(context, extra);
                     if (q.prompt.isEmpty()) q.prompt = clean(it.text);
@@ -233,6 +235,9 @@ final class ScreenReader {
         if (cls.endsWith("RadioButton") || role.equals("radioButton")) control = Type.RADIO;
         else if (cls.endsWith("CheckBox") || role.equals("checkBox") || role.equals("switch")) control = Type.CHECK;
         else if (role.equals("listBoxOption")) control = Type.OPTION;
+        // A plain date or time field: a button that opens the platform's picker (see Pickers).
+        else if (role.equals("date") && !n.isEditable()) control = Type.DATE;
+        else if (role.equals("inputTime") && !n.isEditable()) control = Type.TIME;
         // Date and time pickers, and tiny numeric segments (hours / minutes), are not free-text answers.
         else if (cls.endsWith("EditText") || n.isEditable()) control = structured(n) ? Type.STRUCTURED : Type.EDIT;
         else if (cls.endsWith("Spinner") || cls.endsWith("Button") || role.equals("button") || role.equals("link")

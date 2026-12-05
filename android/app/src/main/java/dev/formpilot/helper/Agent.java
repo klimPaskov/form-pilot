@@ -34,7 +34,7 @@ final class Agent {
             + "You are given an outline of what is on screen and usually a screenshot. Outline lines that start with [n] are elements you can act on; n is the ref, followed by the kind of element, its label, its current value or state, and @x,y - its centre. Other lines are text on the page, in reading order. In the screenshot the same numbers are drawn at the top-left corner of the elements. Coordinates are screenshot pixels from the top-left.\n\n"
             + "Actions - use a ref whenever the element has one; set unused numbers to 0 and unused text to \"\":\n"
             + "- click {ref} or {x,y}: press something, pick an option, tick a box, select a card or a point in a picture.\n"
-            + "- type {ref, text}: replace the content of a field or editor with text.\n"
+            + "- type {ref, text}: replace the content of a field or editor with text. Dates as YYYY-MM-DD, times as HH:MM (24-hour); the picker is operated for you.\n"
             + "- select {ref, text}: choose the option called text in a dropdown.\n"
             + "- drag {ref, to}, {ref to x2,y2} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take (in a list, dropping onto an item puts the dragged one in its place). Use x2,y2 when the target has no ref.\n"
             + "- key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace.\n"
@@ -129,6 +129,9 @@ final class Agent {
         if (cls.endsWith("RadioButton") || role.equals("radioButton")) return "radio";
         if (cls.endsWith("CheckBox") || cls.endsWith("Switch") || role.equals("checkBox") || role.equals("switch")) return "checkbox";
         if (cls.endsWith("EditText") || n.isEditable()) return "textbox";
+        // Date and time fields open a picker; "type" fills them (see Pickers).
+        if (role.equals("date") && !n.isEditable()) return "datefield";
+        if (role.equals("inputTime") && !n.isEditable()) return "timefield";
         if (cls.endsWith("Spinner") || role.startsWith("comboBox") || role.equals("popUpButton")) return "dropdown";
         if (role.equals("listBoxOption") || role.equals("menuItem") || role.equals("menuListOption")) return "option";
         if (cls.endsWith("SeekBar") || role.equals("slider")) return "slider";
@@ -437,6 +440,11 @@ final class Agent {
             case "type": {
                 if (node == null) return "not done - type needs a ref";
                 AccessibilityNodeInfo field = node.info;
+                // Date and time fields open the platform's picker; it is operated for the planner.
+                if (node.role.equals("datefield") || node.role.equals("timefield")) {
+                    boolean done = node.role.equals("datefield") ? Pickers.date(svc, field, text) : Pickers.time(svc, field, text);
+                    return done ? ok(effect, "picker") : "no change - write dates as YYYY-MM-DD and times as HH:MM (24-hour)";
+                }
                 if (!field.isEditable()) {
                     float[] p = centre(node);
                     tapAt(p[0], p[1]);

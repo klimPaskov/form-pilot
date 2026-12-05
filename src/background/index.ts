@@ -205,8 +205,9 @@ async function answerOne(ctx: Ctx): Promise<void> {
     return status('error', applied?.result.message ?? 'Could not fill in the answer');
   }
 
-  const low = answer.confidence === 'low';
-  const text = [applied.result.message, low ? '(low confidence - check this one)' : '', settings.explain ? answer.explanation : '']
+  const rejected = applied.result.rejected;
+  const low = answer.confidence === 'low' || !!rejected;
+  const text = [applied.result.message, rejected ? `The form says: ${rejected}` : answer.confidence === 'low' ? '(low confidence - check this one)' : '', settings.explain ? answer.explanation : '']
     .filter(Boolean)
     .join('\n');
   status(low ? 'low' : 'ok', text, low || (settings.explain && !!answer.explanation));
@@ -265,7 +266,7 @@ async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
     // No ordinary questions on this page: it may be an exercise only the general mode can work.
     return settings.agent && !cancel ? general(ctx) : status('error', 'No unanswered question found on this page');
   }
-  status(report.failed || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
+  status(report.failed || report.rejected || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
 }
 
 // ---- general mode ------------------------------------------------------------------------------------
@@ -316,16 +317,33 @@ async function general(ctx: Ctx, hint?: string): Promise<void> {
         let count = top.obs.count;
         for (const r of top.obs.outline.matchAll(/^\[(\d+)\]/gm)) refs.set(+r[1], { frameId: 0, local: +r[1] });
 
-        const others = (await inFrames<Look | null, [Record<string, unknown>]>(tabId, 'all', (o) => (globalThis as unknown as G).__formPilot?.look(o) ?? null, [{ scale }])).filter(
-          (f): f is Frame<Look> => f.frameId !== 0 && !!f.result && f.result.visible && f.result.obs.count > 0,
+        const all = (await inFrames<Look | null, [Record<string, unknown>]>(tabId, 'all', (o) => (globalThis as unknown as G).__formPilot?.look(o) ?? null, [{ scale, offset: null }])).filter(
+          (f): f is Frame<Look> => f.frameId !== 0 && !!f.result && f.result.visible,
         );
+        // Where each frame sits in the viewport. A frame from another origin cannot see where it is,
+        // but the frame around it can; frames inside such frames are found one level at a time.
+        const placed = new Map<number, { x: number; y: number }>([[0, { x: 0, y: 0 }]]);
+        for (const f of all) if (f.result.offset) placed.set(f.frameId, f.result.offset);
+        for (let depth = 0; depth < 4; depth++) {
+          const open = all.filter((f) => !placed.has(f.frameId));
+          if (!open.length) break;
+          const hosts = [...placed.keys()];
+          let found = false;
+          for (const f of open) {
+            const rects = await inFrames<{ x: number; y: number } | null, [string]>(tabId, hosts, (u) => (globalThis as unknown as G).__formPilot?.frameRect(u) ?? null, [f.result.obs.url]).catch(() => []);
+            const hit = rects.find((r) => r.result && placed.has(r.frameId));
+            if (!hit?.result) continue;
+            const host = placed.get(hit.frameId)!;
+            placed.set(f.frameId, { x: host.x + hit.result.x, y: host.y + hit.result.y });
+            found = true;
+          }
+          if (!found) break;
+        }
+        const others = all.filter((f) => f.result.obs.count > 0 && placed.has(f.frameId));
         for (const f of others) {
           let child: Look | null = f.result;
           if (!child.offset) {
-            // From another origin: the frame cannot see where it is, but the page around it can.
-            const at = (await inFrames<{ x: number; y: number } | null, [string]>(tabId, [0], (u) => (globalThis as unknown as G).__formPilot.frameRect(u), [child.obs.url]))[0]?.result;
-            if (!at) continue;
-            child = await look(f.frameId, { scale, offset: at });
+            child = await look(f.frameId, { scale, offset: placed.get(f.frameId)! });
             if (!child?.offset) continue;
           }
           const { x, y } = child.offset;

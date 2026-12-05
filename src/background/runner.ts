@@ -27,6 +27,8 @@ export interface RunReport {
   filled: number;
   skipped: number;
   failed: number;
+  /** Filled, but the page shows an error about the answer. */
+  rejected?: number;
   pages: number;
   /** Why the run ended early, if it did. */
   stopped?: string;
@@ -74,7 +76,10 @@ export async function fillPage(driver: PageDriver, ask: Ask, ctl: RunControl, re
             report.skipped++;
           } else {
             const res = await exclusive(() => driver.applyAt(t.frameId, t.index, answer));
-            if (res.ok) report.filled++;
+            if (res.ok) {
+              report.filled++;
+              if (res.rejected) report.rejected = (report.rejected ?? 0) + 1;
+            }
             else {
               await exclusive(() => driver.skipAt(t.frameId, t.index));
               report.failed++;
@@ -117,6 +122,7 @@ export function summary(r: RunReport, cancelled: boolean): string {
   if (r.pages > 1) parts[0] += ` on ${r.pages} pages`;
   if (r.skipped) parts.push(`${r.skipped} skipped`);
   if (r.failed) parts.push(`${r.failed} failed`);
+  if (r.rejected) parts.push(`${r.rejected} flagged by the form - check ${r.rejected === 1 ? 'it' : 'them'}`);
   let text = parts.join(', ');
   if (cancelled) text += '. Stopped by you';
   else if (r.stopped) text += `. Stopped: ${r.stopped}`;

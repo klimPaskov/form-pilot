@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: course page with a player that embeds the exercise</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Course: Unit 5 review</h1>
+    <p>The activity is shown in the course player below.</p>
+    <!-- A frame inside a frame, each from another origin than the one around it (like an LMS player
+         that embeds an H5P or learning-app exercise): localhost > 127.0.0.1 > localhost. -->
+    <iframe id="player" width="860" height="520" style="border: 1px solid #999; margin-top: 20px; margin-left: 30px"></iframe>
+    <script>
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      document.getElementById('player').src = `${location.protocol}//${other}:${location.port}/test-pages/lab/player.html`;
+    </script>
+  </body>
+</html>

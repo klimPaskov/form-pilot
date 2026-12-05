@@ -28,6 +28,9 @@ const MOCK = 47175;
 /** page, the mode to start, and what must have been involved (checked in mock runs). */
 const CASES = [
   { page: 'far-question', mode: 'one', path: 'fast' },
+  { page: 'date-time', mode: 'page', path: 'fast' },
+  // The page rejects the (planted) answer: the tool must say so. `says`: what the status must contain.
+  { page: 'validation', mode: 'one', path: 'fast', says: /form says: Must be a number/ },
   { page: 'shadow', mode: 'page', path: 'fast' },
   { page: 'keyed', mode: 'one', path: 'fast' },
   { page: 'editor', mode: 'one', path: 'fast' },
@@ -46,8 +49,10 @@ const CASES = [
   { page: 'far-question', mode: 'agent', path: 'agent' },
   { page: 'editor', mode: 'agent', path: 'agent' },
   { page: 'keyed', mode: 'agent', path: 'agent' },
+  { page: 'date-time', mode: 'agent', path: 'agent' },
   { page: 'iframe-canvas', mode: 'agent', path: 'agent' },
   { page: 'iframe-dnd', mode: 'agent', path: 'agent' },
+  { page: 'iframe-nested', mode: 'agent', path: 'agent' },
 ].filter((c) => !only || only.includes(c.page));
 
 function serveStatic(port) {
@@ -107,7 +112,7 @@ try {
     const data = await page.evaluate(() => ({ ...document.body.dataset }));
     const calls = mock ? mock.log.slice(from) : [];
     const usedAgent = calls.some((l) => l.agent);
-    const ok = data.solved === 'true' && data.submitted !== 'true' && (!mock || !!bridge || (c.path === 'agent') === usedAgent);
+    const ok = data.solved === 'true' && data.submitted !== 'true' && (!mock || !!bridge || (c.path === 'agent') === usedAgent) && (!c.says || !!bridge || c.says.test(status?.text ?? ''));
     results.push({ ...c, ok, secs: ((Date.now() - started) / 1000).toFixed(1), status, data, calls: calls.length, usedAgent, errors });
     console.log(
       `${ok ? 'PASS' : 'FAIL'}  ${c.page.padEnd(15)} ${c.mode.padEnd(6)} ${String(results.at(-1).secs).padStart(5)}s  ` +

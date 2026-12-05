@@ -208,6 +208,12 @@ final class Claude {
             case MULTI:
                 sb.append("Multiple select - pick every option that applies.\n");
                 break;
+            case DATE:
+                sb.append("Date - one entry in \"texts\", written YYYY-MM-DD.\n");
+                break;
+            case TIME:
+                sb.append("Time - one entry in \"texts\", written HH:MM in 24-hour time.\n");
+                break;
             default:
                 sb.append("Written answer - one entry in \"texts\".\n");
         }
@@ -230,7 +236,7 @@ final class Claude {
         confidence.put("enum", Arrays.asList("high", "medium", "low"));
         props.put("confidence", confidence);
         Map<String, Object> array = single("type", "array");
-        if (kind == Question.Kind.TEXT) {
+        if (kind == Question.Kind.TEXT || kind == Question.Kind.DATE || kind == Question.Kind.TIME) {
             array.put("items", single("type", "string"));
             props.put("texts", array);
         } else {

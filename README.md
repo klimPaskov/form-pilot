@@ -94,7 +94,9 @@ On the phone the general mode works with real touch gestures: taps, quick drags 
 lists and sorting, and Chrome's own long-press drag (hold about a second, then move) for pages that
 use the browser's built-in drag and drop. It checks each action against the screen, including by
 comparing the pixels of the target before and after, because many buttons show their state only by
-colour. Typing goes through the same path as a keyboard, so rich text editors receive it.
+colour. Typing goes through the same path as a keyboard, so rich text editors receive it. Date and
+time fields are filled by operating Android's own picker (year list, month arrows, day; or the
+time picker's typing mode), then pressing its Set button, which only closes the picker.
 
 ## What gets sent, and what does not
 
@@ -110,8 +112,11 @@ colour. Typing goes through the same path as a keyboard, so rich text editors re
 ## Limits
 
 - Claude can be wrong. Amber means low confidence or unconfirmed: check those.
-- Validation messages are not read, so an answer a form rejects is not noticed.
-- File uploads are left to you everywhere; date and time questions on Android.
+- When a form shows an error about an entered answer ("Must be a number"), the dot turns amber with
+  the form's message; the answer is left in place for you to fix.
+- File uploads are left to you everywhere. On Android, time questions made of separate hour and
+  minute boxes (Google Forms) and combined date-and-time, month or week fields are left to you; plain
+  date and time fields are filled through Android's own date and time pickers.
 - Pages that only react to a mouse (not to touch) cannot be dragged on a phone — by Form Pilot or by
   a person.
 - Exercises drawn entirely on a canvas are worked from the screenshot by position; this is slower and

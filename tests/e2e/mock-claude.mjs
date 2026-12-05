@@ -125,6 +125,14 @@ const AGENT = [
     },
   ],
   // Pages the structured path handles; reached here only when a test forces the general mode.
+  [
+    /date and time questions/,
+    ({ els, history }) => {
+      if (history) return done();
+      const fields = els.filter((e) => ['textbox', 'datefield', 'timefield'].includes(e.role)).sort((a, b) => a.y - b.y);
+      return plan([A({ do: 'type', ref: fields[0].ref, text: '1989-11-09' }), A({ do: 'type', ref: fields[1].ref, text: '20:17' })], false);
+    },
+  ],
   [/question far from its field/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'Paris' })])],
   [/rich text editor/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'Carbon dioxide' })])],
   [/input driven by key events/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'NaCl' })])],
@@ -138,6 +146,9 @@ const ANSWERS = [
   [/formula of table salt/i, 'NaCl'],
   [/plants absorb/i, 'Carbon dioxide'],
   [/largest planet/i, 'Jupiter'],
+  [/legs does a spider/i, 'eight'], // deliberately not digits: the page rejects it
+  [/Berlin Wall fall/i, '1989-11-09'],
+  [/Apollo 11 lunar module land/i, '20:17'],
   [/days are there in a week/i, '7'],
 ];
 

@@ -90,5 +90,68 @@ export async function applyAnswer(d: Detected, a: Answer): Promise<ApplyResult> 
     }
   }
   markHandled(d);
-  return { ok: true, message: message.length > 160 ? `${message.slice(0, 157)}...` : message };
+  const rejected = await rejection(d);
+  return { ok: true, message: message.length > 160 ? `${message.slice(0, 157)}...` : message, ...(rejected ? { rejected } : {}) };
+}
+
+/** The elements an answer went into. */
+function fieldsOf(t: Detected['target']): HTMLElement[] {
+  switch (t.t) {
+    case 'choice':
+    case 'text':
+      return t.els;
+    case 'select':
+    case 'listbox':
+      return [t.el];
+    case 'grid':
+      return t.rows.flat();
+  }
+}
+
+/** Shown at all (error elements are often kept in the page, hidden, until needed). */
+const visible = (el: HTMLElement): boolean => {
+  for (let e: HTMLElement | null = el; e; e = e.parentElement) {
+    if (e.hidden) return false;
+    const st = e.ownerDocument.defaultView?.getComputedStyle(e);
+    if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+  }
+  return true;
+};
+
+/**
+ * Whether the page complains about the answer just entered: the browser's own constraint checks
+ * (a number field, a pattern, a minimum), or the page's error text (aria-invalid with its error
+ * message, or an alert inside the question). Pages validate on input or on leaving the field, so
+ * this looks a moment later.
+ */
+export async function rejection(d: Detected): Promise<string | null> {
+  await wait(150);
+  const fields = fieldsOf(d.target);
+  for (const el of fields) {
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+      const v = el.validity;
+      if (v && !v.valid && !v.valueMissing && el.validationMessage) return clean(el.validationMessage).slice(0, 160);
+    }
+  }
+  const doc = d.block.ownerDocument;
+  const textOf = (ids: string | null): string =>
+    clean(
+      (ids ?? '')
+        .split(/\s+/)
+        .map((id) => (id ? doc.getElementById(id) : null))
+        .filter((e): e is HTMLElement => !!e && visible(e))
+        .map((e) => e.textContent ?? '')
+        .join(' '),
+    );
+  for (const el of [...fields, d.block as HTMLElement]) {
+    if (el.getAttribute?.('aria-invalid') !== 'true') continue;
+    const msg = textOf(el.getAttribute('aria-errormessage')) || textOf(el.getAttribute('aria-describedby'));
+    if (msg) return msg.slice(0, 160);
+  }
+  for (const alert of d.block.querySelectorAll<HTMLElement>('[role="alert"], [aria-live="assertive"]')) {
+    const msg = clean(alert.textContent ?? '');
+    if (msg && visible(alert)) return msg.slice(0, 160);
+  }
+  if (fields.some((el) => el.getAttribute('aria-invalid') === 'true')) return 'The page marks this answer as invalid';
+  return null;
 }

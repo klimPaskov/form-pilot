@@ -8,7 +8,7 @@ import java.util.List;
 
 /** One question read from the screen, with the nodes needed to answer it. */
 final class Question {
-    enum Kind { SINGLE, MULTI, TEXT, DROPDOWN }
+    enum Kind { SINGLE, MULTI, TEXT, DROPDOWN, DATE, TIME }
 
     Kind kind;
     String prompt = "";
@@ -24,6 +24,11 @@ final class Question {
     final Rect bounds = new Rect();
 
     boolean answered() {
+        if (kind == Kind.DATE || kind == Kind.TIME) {
+            // Chrome shows the chosen value as the field's text; empty until one is set.
+            CharSequence text = nodes.get(0).getText();
+            return text != null && text.toString().matches(".*\\d.*");
+        }
         if (kind == Kind.TEXT) {
             AccessibilityNodeInfo n = nodes.get(0);
             CharSequence text = n.getText();

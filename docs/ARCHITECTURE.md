@@ -49,8 +49,8 @@ now in its place (same role, label and position among its namesakes).
 
 Exercises embedded from another site (learning platforms, H5P) live in frames. The general mode reads
 every visible frame and merges them into one outline, numbering each frame's elements apart
-(`[10003]`), and works out where cross-origin frames sit from the page around them, so screen
-coordinates stay correct.
+(`[10003]`), and works out where cross-origin frames sit from the frame around them (level by level, for a
+player that embeds an exercise from a third site), so screen coordinates stay correct.
 
 Controls that submit, grade, finish, continue, delete or pay are marked `(forbidden)` and are refused
 by the executor regardless of what the planner asks; the key Enter is not available at all.
@@ -83,6 +83,8 @@ method (Android 13+), which goes through the same path as a keyboard, with the a
 "set text" action as the fallback. Because the accessibility tree does not carry colours, a tap is
 also verified by comparing coarse pixel samples of the target before and after; a second kind of
 press is only tried when nothing changed visibly, since pressing a toggle twice would undo it.
+Date and time fields, which Chrome on Android shows as buttons opening the platform's picker
+dialog, are filled by operating that dialog through its standard view ids (`Pickers.java`).
 
 ## Recovery
 
@@ -90,6 +92,9 @@ press is only tried when nothing changed visibly, since pressing a toggle twice 
   another way rather than repeating itself.
 - New elements appearing mid-batch cause a re-plan (see above).
 - Stale element numbers are re-bound after re-renders.
+- After an answer is entered, the page's own reaction is read: the browser's constraint checks, an
+  `aria-invalid` field with its message, or an alert next to the field. A complaint turns the result
+  amber with the form's words, instead of reporting success.
 - When the fast path's ordinary fill does not take (a custom widget), the general mode is started with
   the answer already worked out, so it only has to enter it.
 - A bad API key, an unknown model or an empty account balance stops a run at once with a clear
@@ -120,12 +125,13 @@ not needed for most pages), and per-site adapters for the general mode (they do 
 
 - `tests/*.test.ts` — unit tests (jsdom): detection, the executor's ladders, the loop's recovery
   logic, the planner protocol.
-- `test-pages/lab/` — 18 exercise pages built to reproduce real failure modes: a question far from its
+- `test-pages/lab/` — 21 exercise pages (plus a player page used by one of them) built to reproduce real failure modes: a question far from its
   field with a countdown (like krillion.io), web components, key-event-only fields, a rich editor with
   its own model, native and pointer-capture drag and drop, SortableJS and jQuery UI ordering,
   click-to-pair and connect-the-dots matching, a custom dropdown and chips, a canvas, options that
   only accept trusted events, a step that appears after the first answer, touch-only dragging, a
-  submit guard, and exercises embedded from another origin. Each page reports its own solved state.
+  submit guard, exercises embedded from another origin (also two levels deep), date and time
+  fields, and a form that rejects an answer. Each page reports its own solved state.
 - `tests/e2e/run.mjs` — loads the real extension into Chrome for Testing and runs each page through
   the same entry point as a shortcut. `tests/e2e/android.mjs` does the same with the helper on an
   Android emulator, driving Chrome there.

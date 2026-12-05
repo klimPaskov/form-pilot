@@ -91,8 +91,10 @@ const api = {
 
   // ---- general mode ----
   /** Describes what is on screen as an outline of text and numbered elements. */
-  look(opts: { scale?: number; offset?: { x: number; y: number } } = {}): Look {
-    if (opts.offset) setFrameOffset(opts.offset);
+  look(opts: { scale?: number; offset?: { x: number; y: number } | null } = {}): Look {
+    // An offset given by the background (where the page around a cross-origin frame shows it); null
+    // forgets an earlier one, since the frame may have moved with scrolling.
+    if ('offset' in opts) setFrameOffset(opts.offset ?? null);
     const scale = opts.scale ?? Math.min(1, MAX_SHOT_WIDTH / Math.max(1, window.innerWidth));
     const off = frameOffset();
     return {
@@ -103,7 +105,7 @@ const api = {
       visible: document.visibilityState === 'visible' && window.innerWidth > 20 && window.innerHeight > 20,
     };
   },
-  /** Top frame only: where an embedded frame showing `url` sits in the viewport. */
+  /** Where an embedded frame showing `url` sits in this frame's viewport (asked of the frame around it). */
   frameRect(url: string): { x: number; y: number } | null {
     const want = (() => {
       try {

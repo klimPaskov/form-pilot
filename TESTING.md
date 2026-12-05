@@ -26,15 +26,19 @@ Desktop (Chrome):
 5. [ ] If a page ignores it, watch for the "Form Pilot started debugging this browser" bar: that is the
    real-input fallback. It should disappear when the run ends.
 6. [ ] Press Alt+Shift+Q again during a run: it stops.
+7. [ ] A Google Form with a "number" response validation on a short-answer question, where the
+   true answer is a word: the dot turns amber with the form's message.
 
 Android (Chrome):
 
-7. [ ] Google Form and Socrative as before (tap / hold / auto mode).
-8. [ ] A matching or drag exercise: tap the dot (general mode takes over when there is no ordinary
+8. [ ] Google Form and Socrative as before (tap / hold / auto mode).
+9. [ ] A Google Form with a **date** question: tap the dot. The date picker opens, moves to the
+   right year and month, and closes by itself with the date set.
+10. [ ] A matching or drag exercise: tap the dot (general mode takes over when there is no ordinary
    question). On pages built with the browser's own drag and drop, each drag takes about 3 seconds
    (long press, then a slow move) — that is expected.
-9. [ ] A custom quiz where answers are coloured buttons (Quizizz/Wayground-style): tap the dot.
-10. [ ] Tap the dot during a run: it stops.
+11. [ ] A custom quiz where answers are coloured buttons (Quizizz/Wayground-style): tap the dot.
+12. [ ] Tap the dot during a run: it stops.
 
 If something fails, note the site, what the exercise looked like, the dot's colour and the message.
 
@@ -44,10 +48,10 @@ There was no access to a physical device or to working API credit. Instead:
 
 | Check | Desktop | Android |
 | --- | --- | --- |
-| Unit tests (detection, executor ladders, loop recovery, protocol) | 64 pass | — |
-| 21 lab exercises, scripted planner, real extension in Chrome for Testing | 21 / 21 | — |
-| Same lab exercises on an emulator (Pixel 6, Android 15 / Chrome 124), scripted planner | — | 12 / 12, plus 1 Chrome limitation |
-| A separate model (Claude Sonnet) as the planner, seeing only the outline, screenshot and history (bridge mode), two rounds | 21 / 21 | 12 / 12, plus 2 known limitations |
+| Unit tests (detection, executor ladders, loop recovery, protocol, validation messages) | 67 pass | — |
+| 25 lab cases, scripted planner, real extension in Chrome for Testing | 25 / 25 | — |
+| Same lab exercises on an emulator (Pixel 6, Android 15 / Chrome 124), scripted planner | — | 15 / 15, plus 1 Chrome limitation |
+| A separate model (Claude Sonnet) as the planner, seeing only the outline, screenshot and history (bridge mode), two rounds (0.8.0; the cases added in 0.8.1 were run with the scripted planner only) | 21 / 21 | 12 / 12, plus 2 known limitations |
 | krillion.io live: question found, answer typed | yes (fast path, by hand) | — |
 | Real Claude end to end | not possible (no credit) | not possible (no credit) |
 
@@ -67,6 +71,10 @@ There was no access to a physical device or to working API credit. Instead:
   the planner switches to tapping pairs where the page allows it.
 - Exercises drawn entirely on a canvas, and coordinate-only targets, depend on reading the screenshot;
   they are slower and less certain.
-- Cross-origin frames inside cross-origin frames are not read.
+- Android: Google Forms time questions (separate hour and minute boxes) and date-and-time, month and
+  week fields are left to you. Plain date and time fields work (tested on the emulator with Android's
+  standard pickers; phone makers that replace the picker may differ).
+- Android: Chrome on the emulators (113, 124) is older than on a current phone. Whether a current
+  Chrome supports touch drag-and-drop for web pages has not been checked.
 - The real-input fallback (desktop) shows Chrome's debugging bar and does not work while DevTools is
   open on that tab.

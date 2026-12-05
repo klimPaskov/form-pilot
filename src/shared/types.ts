@@ -62,6 +62,8 @@ export interface DetectResult {
 export interface ApplyResult {
   ok: boolean;
   message: string;
+  /** The page's own error message about the entered answer ("Must be a number"), if it shows one. */
+  rejected?: string;
 }
 
 export type StatusState = 'working' | 'ok' | 'low' | 'error';

@@ -95,6 +95,13 @@ public class PilotService extends AccessibilityService {
                         return;
                     }
                     String act = intent.getStringExtra("do");
+                    if ("actions".equals(act)) {
+                        // Every node with the accessibility actions it offers: what a page lets us do besides gestures.
+                        StringBuilder sb = new StringBuilder();
+                        dumpActions(getRootInActiveWindow(), 0, sb);
+                        note("dump.txt", sb.toString(), false);
+                        return;
+                    }
                     if (act != null) activate("form".equals(act) ? FORM : "hold".equals(act) ? PAGE : "agent".equals(act) ? GENERAL : ONE);
                     else if (intent.hasExtra("baseUrl") || intent.hasExtra("apiKey")) note("dump.txt", "settings updated", false);
                     else note("dump.txt", describeScreen(), false);
@@ -376,6 +383,8 @@ public class PilotService extends AccessibilityService {
                     handled.remove(q.key());
                     break;
                 }
+                // The page's messages next to the field before the answer goes in, to spot new ones after.
+                String alertsBefore = q.kind == Question.Kind.TEXT ? alertsNear(q) : null;
                 if (!a.answerable) {
                     lastMessage = "No answer for this question - skipped";
                     failed++;
@@ -383,6 +392,12 @@ public class PilotService extends AccessibilityService {
                     filled++;
                     low |= "low".equals(a.confidence);
                     lastMessage = "low".equals(a.confidence) ? "Low confidence - check this one" : null;
+                    String flagged = flagged(q, alertsBefore);
+                    if (flagged != null) {
+                        low = true;
+                        lastMessage = flagged;
+                        note("log.txt", "flagged: " + flagged, true);
+                    }
                 } else {
                     failed++;
                     lastMessage = "Could not fill in the answer";
@@ -550,7 +565,53 @@ public class PilotService extends AccessibilityService {
         return offScreen;
     }
 
+    /** The page marks the answer just entered as invalid (Chrome passes on aria-invalid and its message). */
+    private String flagged(Question q, String alertsBefore) {
+        if (q.kind != Question.Kind.TEXT) return null;
+        pause(400);
+        AccessibilityNodeInfo n = q.nodes.get(0);
+        n.refresh();
+        String now = alertsNear(q);
+        // A message that appeared (or changed) next to the field once the answer went in.
+        if (now != null && !now.isEmpty() && !now.equals(alertsBefore)) return "The form says: " + now;
+        if (!n.isContentInvalid()) return null;
+        CharSequence error = n.getError();
+        return "The form says this answer is not valid" + (error != null && error.length() > 0 ? ": " + error : "");
+    }
+
+    /** Text of the page's alerts (role "alert") just around a question's field; "" when there are none. */
+    private String alertsNear(Question q) {
+        AccessibilityNodeInfo field = q.nodes.get(0);
+        field.refresh();
+        Rect f = new Rect();
+        field.getBoundsInScreen(f);
+        StringBuilder sb = new StringBuilder();
+        collectAlerts(getRootInActiveWindow(), f, sb, 0);
+        return sb.toString().trim();
+    }
+
+    private static void collectAlerts(AccessibilityNodeInfo n, Rect field, StringBuilder sb, int depth) {
+        if (n == null || depth > 60 || sb.length() > 200) return;
+        Bundle extras = n.getExtras();
+        CharSequence role = extras == null ? null : extras.getCharSequence("AccessibilityNodeInfo.chromeRole");
+        if (role != null && "alert".contentEquals(role)) {
+            Rect r = new Rect();
+            n.getBoundsInScreen(r);
+            String text = ScreenReader.label(n);
+            if (!text.isEmpty() && r.top < field.bottom + 250 && r.bottom > field.top - 250) sb.append(text).append(' ');
+            return;
+        }
+        for (int i = 0; i < n.getChildCount(); i++) collectAlerts(n.getChild(i), field, sb, depth + 1);
+    }
+
     private boolean apply(Question q, Claude.Answer a) {
+        if (q.kind == Question.Kind.DATE || q.kind == Question.Kind.TIME) {
+            if (a.text.isEmpty()) return false;
+            boolean ok = q.kind == Question.Kind.DATE ? Pickers.date(this, q.nodes.get(0), a.text) : Pickers.time(this, q.nodes.get(0), a.text);
+            q.nodes.get(0).refresh();
+            note("log.txt", q.kind + " " + a.text + " -> " + ok + " now=" + q.nodes.get(0).getText(), true);
+            return ok;
+        }
         if (q.kind == Question.Kind.TEXT) {
             if (a.text.isEmpty()) return false;
             return setText(q.nodes.get(0), a.text);
@@ -598,7 +659,7 @@ public class PilotService extends AccessibilityService {
         return Question.checked(node) == want;
     }
 
-    private boolean tap(AccessibilityNodeInfo node) {
+    boolean tap(AccessibilityNodeInfo node) {
         Rect r = visibleBounds(node);
         if (r == null) {
             node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
@@ -805,6 +866,21 @@ public class PilotService extends AccessibilityService {
 
     String describeScreen() {
         return ScreenReader.dump(getRootInActiveWindow(), getResources().getDisplayMetrics().heightPixels);
+    }
+
+    /** Debug only: nodes with their actions, as "label(id)". */
+    private static void dumpActions(AccessibilityNodeInfo n, int depth, StringBuilder sb) {
+        if (n == null || depth > 60) return;
+        CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+        StringBuilder acts = new StringBuilder();
+        for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
+            acts.append(' ').append(a.getLabel() != null ? a.getLabel() : "").append('(').append(a.getId()).append(')');
+        }
+        String cls = String.valueOf(n.getClassName()).replaceAll(".*\\.", "");
+        if (t != null || n.isClickable()) {
+            sb.append(depth).append(' ').append(cls).append(" \"").append(t == null ? "" : t.toString().replace('\n', ' ')).append("\"").append(acts).append('\n');
+        }
+        for (int i = 0; i < n.getChildCount(); i++) dumpActions(n.getChild(i), depth + 1, sb);
     }
 
     /** Debug builds only: keeps a small private trace of what happened, readable over adb with run-as. */

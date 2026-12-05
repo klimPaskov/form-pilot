@@ -36,6 +36,9 @@ const CASES = [
   { page: 'dnd-pointer', do: 'agent' },
   { page: 'sortable', do: 'agent' },
   { page: 'match-click', do: 'tap' },
+  { page: 'date-time', do: 'hold' }, // Chrome's date and time pickers (native dialogs)
+  { page: 'date-time', do: 'agent' },
+  { page: 'validation', do: 'tap', logs: /flagged: The form says/ }, // the page rejects the planted answer
   { page: 'custom-widgets', do: 'agent' },
   { page: 'canvas', do: 'agent' },
   { page: 'multistep', do: 'agent' },
@@ -149,7 +152,7 @@ try {
     } catch (e) {
       data = { error: String(e.message).slice(0, 100) };
     }
-    const ok = data.solved === 'true' && data.submitted !== 'true';
+    const ok = data.solved === 'true' && data.submitted !== 'true' && (!c.logs || bridge || c.logs.test(log));
     if (!ok && c.known) {
       results.push({ ...c, ok: true, knownFail: true, data, log });
       console.log(`KNOWN ${c.page.padEnd(15)} ${c.do.padEnd(6)} ${c.known}`);

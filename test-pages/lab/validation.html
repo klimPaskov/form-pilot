@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: a form that rejects an answer</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <!-- Like a Google Forms "number" validation: the page shows its own error under the field. The
+         planted answer ("eight") is rejected; the tool must fill it and say the form complains. -->
+    <h1>Biology check</h1>
+    <div role="listitem">
+      <div id="q">How many legs does a spider have? (digits only)</div>
+      <input id="a" type="text" aria-labelledby="q" aria-describedby="err" />
+      <div id="err" role="alert" style="color: #b00"></div>
+    </div>
+    <script>
+      const a = document.getElementById('a');
+      a.addEventListener('input', () => {
+        const bad = a.value !== '' && !/^\d+$/.test(a.value);
+        a.setAttribute('aria-invalid', String(bad));
+        document.getElementById('err').textContent = bad ? 'Must be a number' : '';
+        lab.solved(a.value !== '', a.value);
+      });
+    </script>
+  </body>
+</html>

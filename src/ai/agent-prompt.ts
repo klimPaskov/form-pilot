@@ -23,7 +23,7 @@ You are given an outline of what is on screen and usually a screenshot. Outline 
 
 Actions - use a ref whenever the element has one; set unused numbers to 0 and unused text to "":
 - click {ref} or {x,y}: press something, pick an option, tick a box, select a card or a point in a picture.
-- type {ref, text}: replace the content of a field or editor with text.
+- type {ref, text}: replace the content of a field or editor with text. Dates as YYYY-MM-DD, times as HH:MM (24-hour); the picker is operated for you.
 - select {ref, text}: choose the option called text in a dropdown.
 - drag {ref, to}, {ref to x2,y2} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take (in a list, dropping onto an item puts the dragged one in its place). Use x2,y2 when the target has no ref.
 - key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace.
