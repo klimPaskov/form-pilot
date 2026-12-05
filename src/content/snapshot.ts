@@ -47,9 +47,24 @@ function refFor(el: Element): number {
   return ref;
 }
 
+/** What each ref was when it was last listed: frameworks that re-render replace elements, and a
+ * ref whose element is gone is re-bound to the element now in its place (same role, label and
+ * position among its namesakes). */
+const identity = new Map<number, string>();
+const keyOf = (role: string, name: string): string => `${role}|${name}`;
+
 export function elementOf(ref: number): HTMLElement | undefined {
   const el = byRef.get(ref);
-  return el?.isConnected ? (el as HTMLElement) : undefined;
+  if (el?.isConnected) return el as HTMLElement;
+  const id = identity.get(ref);
+  if (!id) return undefined;
+  const fresh = scan().elems;
+  const now = fresh.find((e) => e.ref !== ref && identity.get(e.ref) === id);
+  if (!now) return undefined;
+  const replacement = byRef.get(now.ref)!;
+  byRef.set(ref, replacement);
+  refOf.set(replacement, ref);
+  return replacement as HTMLElement;
 }
 
 // ---- shadow-DOM aware helpers --------------------------------------------------------------------------
@@ -221,6 +236,7 @@ function scan(scale = 1, dx = 0, dy = 0): Scan {
   const state: string[] = [];
   let buffer = '';
   let budget = 8000; // nodes
+  const seen = new Map<string, number>(); // role|name -> how many so far
 
   const flush = (): void => {
     const text = clean(buffer);
@@ -253,6 +269,9 @@ function scan(scale = 1, dx = 0, dy = 0): Scan {
       if ((!layout || (r.width > 0 && r.height > 0)) && near(r, vh)) {
         flush();
         const e: Elem = { ref: refFor(el), role, name: nameOf(el, role), value: valueOf(el, role), flags: flagsOf(el, role), x: r.left, y: r.top, w: r.width, h: r.height };
+        const key = keyOf(role, e.name);
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+        identity.set(e.ref, `${key}#${seen.get(key)}`);
         if (layout && (r.bottom <= 0 || r.top >= vh)) e.flags.push('off screen');
         elems.push(e);
         lines.push(render(e, scale, dx, dy));
@@ -297,6 +316,28 @@ export function frameOffset(): { x: number; y: number } | null {
     return null;
   }
   return { x, y };
+}
+
+/**
+ * Whether elements have appeared that were not there when the screen was last observed (a
+ * dropdown opened, a follow-up question was revealed). Compared by role and label, so a framework
+ * re-rendering the same content does not count.
+ */
+export function newElementsSinceObserve(): string[] {
+  const before = new Map<string, number>();
+  for (const e of lastElems) before.set(keyOf(e.role, e.name), (before.get(keyOf(e.role, e.name)) ?? 0) + 1);
+  const known = new Set(lastElems.map((e) => e.ref));
+  const added: string[] = [];
+  for (const e of scan().elems) {
+    // An element that was already there and only changed its label (a box that something was
+    // dropped into) is not new.
+    if (known.has(e.ref)) continue;
+    const k = keyOf(e.role, e.name);
+    const left = before.get(k) ?? 0;
+    if (left > 0) before.set(k, left - 1);
+    else if (e.role !== 'graphic' && e.role !== 'canvas') added.push(`${e.role} "${e.name}"`);
+  }
+  return added;
 }
 
 /** `scale` converts CSS pixels to screenshot pixels, so outline coordinates match the picture. */

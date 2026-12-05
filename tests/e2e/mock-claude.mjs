@@ -77,10 +77,15 @@ const AGENT = [
   ],
   [
     /custom dropdown and chip selection/,
-    ({ els, find }) => {
-      const pacific = els.find((e) => e.name === 'Pacific');
-      if (find('Choose', undefined) && !pacific) return plan([A({ ref: find('Choose').ref }), ...['2', '11', '17'].map((n) => A({ ref: find(n).ref }))], false);
-      return pacific && els.some((e) => e.name === 'Atlantic') ? plan([A({ ref: pacific.ref })]) : done();
+    ({ els, find, text }) => {
+      const open = els.some((e) => e.name === 'Atlantic');
+      // The dropdown's list lies below its trigger; pick the option, not the trigger.
+      if (open) return plan([A({ ref: els.filter((e) => e.name === 'Pacific').sort((a, b) => b.y - a.y)[0].ref })], false);
+      const actions = [];
+      // Chips first: opening the dropdown covers them. Chip state is not in the outline, so only once.
+      if (!/click \[\d+\]: ok/.test(text)) actions.push(...['2', '11', '17'].map((n) => A({ ref: find(n).ref })));
+      if (!els.some((e) => e.name === 'Pacific')) actions.push(A({ ref: find('Choose').ref }));
+      return actions.length ? plan(actions, false) : done();
     },
   ],
   [
@@ -100,7 +105,16 @@ const AGENT = [
       return field ? plan([A({ do: 'type', ref: field.ref, text: 'Nairobi' })]) : plan([A({ ref: find('Africa').ref })], false);
     },
   ],
-  [/touch-only drag/, ({ find }) => plan(['12', '8'].map((n) => A({ do: 'drag', ref: find(n).ref, to: find('Even numbers').ref })))],
+  [
+    /touch-only drag/,
+    ({ els, find }) => {
+      // The page heading has the same words as the box; the box is the lower one. Numbers below its
+      // label are inside it.
+      const box = els.filter((e) => e.name.startsWith('Even numbers')).sort((a, b) => b.y - a.y)[0];
+      const missing = ['12', '8'].map((n) => find(n)).filter((e) => e.y < box.y);
+      return missing.length ? plan(missing.map((e) => A({ do: 'drag', ref: e.ref, to: box.ref })), false) : done('12 and 8 are in the box');
+    },
+  ],
   [
     /submit guard/,
     ({ els, find, history }) => {
@@ -144,7 +158,7 @@ export function solve(system, text) {
   const scenario = AGENT.find(([re]) => re.test(title));
   if (!scenario) return { status: 'blocked', note: `mock: no script for "${title}"`, confidence: 'low', final: true, actions: [] };
   try {
-    return scenario[1]({ els, find: finder(els), history: /Your earlier actions/.test(text) });
+    return scenario[1]({ els, find: finder(els), history: /Your earlier actions/.test(text), text });
   } catch (e) {
     return { status: 'blocked', note: String(e.message), confidence: 'low', final: true, actions: [] };
   }

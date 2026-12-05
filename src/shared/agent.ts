@@ -60,6 +60,8 @@ export interface ActResult {
   trusted?: Trusted;
   /** The effect cannot be seen in the page structure (canvas): judge from the next screenshot. */
   unverifiable?: boolean;
+  /** Elements that appeared because of this action; the rest of a planned batch is then stale. */
+  appeared?: string[];
 }
 
 export const NO_ACTION: Action = { do: 'wait', ref: 0, to: 0, text: '', x: 0, y: 0, x2: 0, y2: 0 };

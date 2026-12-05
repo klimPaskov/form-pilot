@@ -96,8 +96,15 @@ final class Agent {
     private final Claude claude;
     /** Refs stay the same for the whole run (AccessibilityNodeInfo equality is by node identity). */
     private final Map<AccessibilityNodeInfo, Integer> refs = new HashMap<>();
+    /** role|label#n of each ref when it was last seen: a page that re-renders replaces nodes, and a
+     *  ref whose node is gone is re-bound to the node now in its place. */
+    private final Map<Integer, String> identity = new HashMap<>();
+    private final Map<String, Integer> seen = new HashMap<>();
+    private final long started = android.os.SystemClock.uptimeMillis();
     private List<Node> nodes = new ArrayList<>();
     private float scale = 1f;
+    /** The page answered to the slow, long-press drag: use it first from now on. */
+    private boolean longFirst;
     private int screenW, screenH;
 
     Agent(PilotService svc, Claude claude) {
@@ -131,6 +138,7 @@ final class Agent {
     }
 
     private void scan() {
+        seen.clear();
         List<Node> out = new ArrayList<>();
         AccessibilityNodeInfo root = svc.getRootInActiveWindow();
         if (root != null) {
@@ -201,8 +209,21 @@ final class Agent {
             ref = refs.size() + 1;
             refs.put(n, ref);
         }
+        String key = kind + "|" + node.name;
+        Integer nth = seen.get(key);
+        seen.put(key, nth = nth == null ? 1 : nth + 1);
+        identity.put(ref, key + "#" + nth);
         node.ref = ref;
         out.add(node);
+    }
+
+    /** The page's title (a browser exposes it on its web view) and address, or the app's name. */
+    private String title() {
+        AccessibilityNodeInfo root = svc.getRootInActiveWindow();
+        AccessibilityNodeInfo web = root == null ? null : findWebView(root, 0);
+        CharSequence t = web == null ? null : web.getText() != null ? web.getText() : web.getContentDescription();
+        String where = svc.screenTitle();
+        return t == null || t.length() == 0 ? where : t + " (" + where + ")";
     }
 
     private String outline() {
@@ -271,7 +292,39 @@ final class Agent {
 
     private Node byRef(int ref) {
         for (Node n : nodes) if (n.ref == ref) return n;
+        String id = identity.get(ref);
+        if (id == null) return null;
+        for (Node n : nodes) {
+            if (n.ref != ref && id.equals(identity.get(n.ref))) {
+                refs.put(n.info, ref);
+                n.ref = ref;
+                return n;
+            }
+        }
         return null;
+    }
+
+    /** Elements now on screen that were not there at the last observation (compared by role and label). */
+    private List<String> appeared(java.util.Set<Integer> knownRefs, Map<String, Integer> knownKeys) {
+        Map<String, Integer> left = new HashMap<>(knownKeys);
+        List<String> out = new ArrayList<>();
+        for (Node n : nodes) {
+            if (knownRefs.contains(n.ref) || n.role.equals("text") || n.role.equals("heading")) continue;
+            String k = n.role + "|" + n.name;
+            Integer c = left.get(k);
+            if (c != null && c > 0) left.put(k, c - 1);
+            else out.add(n.role + " \"" + n.name + "\"");
+        }
+        return out;
+    }
+
+    private String t() {
+        return "+" + (android.os.SystemClock.uptimeMillis() - started) + "ms ";
+    }
+
+    private void trace(Report report, String line) {
+        report.log.append(line).append('\n');
+        svc.note("log.txt", line, true);
     }
 
     private Node at(float x, float y) {
@@ -306,6 +359,25 @@ final class Agent {
         return svc.dispatch(new GestureDescription.Builder().addStroke(release).build());
     }
 
+    /**
+     * A finger pressed at a, held still for `hold` ms, moved to b in `steps` continued strokes over `move`
+     * ms, held a moment and released. Used for tuning; dragGesture() is the production version.
+     */
+    static boolean rawDrag(PilotService svc, float x1, float y1, float x2, float y2, long hold, long move, int steps) {
+        GestureDescription.StrokeDescription s = new GestureDescription.StrokeDescription(line(x1, y1, x1, y1), 0, Math.max(1, hold), true);
+        if (!svc.dispatch(new GestureDescription.Builder().addStroke(s).build())) return false;
+        float px = x1, py = y1;
+        for (int i = 1; i <= Math.max(1, steps); i++) {
+            float nx = x1 + (x2 - x1) * i / Math.max(1, steps), ny = y1 + (y2 - y1) * i / Math.max(1, steps);
+            s = s.continueStroke(line(px, py, nx, ny), 0, Math.max(1, move / Math.max(1, steps)), true);
+            if (!svc.dispatch(new GestureDescription.Builder().addStroke(s).build())) return false;
+            px = nx;
+            py = ny;
+        }
+        s = s.continueStroke(line(x2, y2, x2, y2), 0, 400, false);
+        return svc.dispatch(new GestureDescription.Builder().addStroke(s).build());
+    }
+
     /** Brings a node fully onto the screen if it is not, and returns its centre. */
     private float[] centre(Node n) {
         if (n.r.top < 0 || n.r.bottom > screenH - 40 || n.r.top < 120) {
@@ -337,12 +409,20 @@ final class Agent {
                 if (target != null && target.forbidden) return refused;
                 if (node == null && x <= 0 && y <= 0) return "not done - click needs a ref or a position";
                 float[] p = node != null ? centre(node) : new float[] {x, y};
+                // Many widgets show their state only in colour, which the accessibility tree does not carry:
+                // look at the pixels around the target before and after, as well as at the tree.
+                Rect area = node != null ? new Rect(node.r) : new Rect((int) p[0] - 40, (int) p[1] - 40, (int) p[0] + 40, (int) p[1] + 40);
+                int[] look = sample(area);
                 tapAt(p[0], p[1]);
                 if (changedFrom(before, 800)) return ok(effect, "touch");
+                if (look != null && differs(look, sample(area))) return ok(effect, "touch, seen in the screenshot");
                 if (node != null && (node.role.equals("canvas") || node.role.equals("image")) || node == null) {
                     effect[1] = 0;
                     return "sent; its effect is not visible in the screen structure - judge from the screenshot";
                 }
+                // A second kind of press only when nothing changed at all, as far as can be seen: on a toggle,
+                // pressing again after an unnoticed success would undo it.
+                if (look == null) return "no change visible - the screen structure did not change and no screenshot was available to check";
                 node.info.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 if (changedFrom(before, 600)) return ok(effect, "accessibility click");
                 return "no change - the screen did not react";
@@ -381,11 +461,19 @@ final class Agent {
                 if (node == null && x <= 0 && y <= 0) return "not done - drag needs a ref or a start position";
                 if (target == null && x2 <= 0 && y2 <= 0) return "not done - drag needs a target";
                 // An ordinary drag first; then one that starts with a long press.
-                for (long hold : new long[] {220, 750}) {
+                // Two kinds of drag: a quick one (what pointer- and touch-based drag libraries follow), and
+                // Chrome's own drag-and-drop, which starts only after the finger is held still for about a
+                // second and then needs an unhurried move. Whichever worked last is tried first.
+                boolean[] order = longFirst ? new boolean[] {true, false} : new boolean[] {false, true};
+                for (boolean slow : order) {
                     float[] from = node != null ? centre(node) : new float[] {x, y};
                     float[] dest = target != null ? centre(target) : new float[] {x2, y2};
-                    dragGesture(from[0], from[1], dest[0], dest[1], hold);
-                    if (changedFrom(before, 900)) return ok(effect, hold < 500 ? "drag" : "long-press drag");
+                    if (slow) rawDrag(svc, from[0], from[1], dest[0], dest[1], 1100, 1600, 10);
+                    else dragGesture(from[0], from[1], dest[0], dest[1], 220);
+                    if (changedFrom(before, 900)) {
+                        longFirst = slow;
+                        return ok(effect, slow ? "long-press drag" : "drag");
+                    }
                 }
                 return "no change - the screen did not react to dragging";
             }
@@ -403,6 +491,47 @@ final class Agent {
                 PilotService.pause(700);
                 return ok(effect, "wait");
         }
+    }
+
+    /** A coarse colour sample of an area of the screen (8x8 cells), or null when screenshots are unavailable. */
+    private int[] sample(Rect area) {
+        Bitmap shot = svc.captureBitmap();
+        if (shot == null) return null;
+        Rect r = new Rect(area);
+        r.inset(-6, -6);
+        if (!r.intersect(0, 0, shot.getWidth(), shot.getHeight()) || r.width() < 4 || r.height() < 4) return null;
+        int[] out = new int[64 * 3];
+        for (int cy = 0; cy < 8; cy++) {
+            for (int cx = 0; cx < 8; cx++) {
+                long rs = 0, gs = 0, bs = 0;
+                int n = 0;
+                for (int sy = 0; sy < 3; sy++) {
+                    for (int sx = 0; sx < 3; sx++) {
+                        int px = shot.getPixel(r.left + (cx * 3 + sx) * (r.width() - 1) / 23, r.top + (cy * 3 + sy) * (r.height() - 1) / 23);
+                        rs += (px >> 16) & 255;
+                        gs += (px >> 8) & 255;
+                        bs += px & 255;
+                        n++;
+                    }
+                }
+                int i = (cy * 8 + cx) * 3;
+                out[i] = (int) (rs / n);
+                out[i + 1] = (int) (gs / n);
+                out[i + 2] = (int) (bs / n);
+            }
+        }
+        return out;
+    }
+
+    /** True when a clear part of the area changed colour (not just anti-aliasing noise). */
+    private static boolean differs(int[] a, int[] b) {
+        if (a == null || b == null) return false;
+        int changedCells = 0;
+        for (int i = 0; i < a.length; i += 3) {
+            int d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+            if (d > 60) changedCells++;
+        }
+        return changedCells >= 4;
     }
 
     private static String ok(int[] effect, String method) {
@@ -446,7 +575,7 @@ final class Agent {
                 break;
             }
             report.steps = step;
-            StringBuilder user = new StringBuilder("Phone screen: ").append(svc.screenTitle()).append("\n\n")
+            StringBuilder user = new StringBuilder("Phone screen: ").append(title()).append("\n\n")
                     .append(jpeg != null ? "The screenshot is " : "No screenshot this time; the screen is ")
                     .append(Math.round(screenW * scale)).append('x').append(Math.round(screenH * scale)).append(" pixels.\n\nOutline:\n").append(outline());
             if (hint != null) user.append("\nAlready worked out: ").append(hint).append('\n');
@@ -455,7 +584,14 @@ final class Agent {
                 for (int i = 0; i < history.size(); i++) user.append(i + 1).append(". ").append(history.get(i)).append('\n');
             }
             JSONObject plan = claude.plan(SYSTEM, SCHEMA, user.toString(), jpeg);
-            report.log.append("STEP ").append(step).append(" nodes=").append(nodes.size()).append(" plan=").append(plan).append('\n');
+            java.util.Set<Integer> knownRefs = new java.util.HashSet<>();
+            Map<String, Integer> knownKeys = new HashMap<>();
+            for (Node n : nodes) {
+                knownRefs.add(n.ref);
+                String k = n.role + "|" + n.name;
+                knownKeys.put(k, knownKeys.containsKey(k) ? knownKeys.get(k) + 1 : 1);
+            }
+            trace(report, t() + "STEP " + step + " nodes=" + nodes.size() + " plan=" + plan);
             String status = plan.optString("status", "act");
             if (!plan.optString("note").isEmpty()) report.note = plan.optString("note");
             report.confidence = plan.optString("confidence", "medium");
@@ -474,9 +610,23 @@ final class Agent {
                 JSONObject a = actions.optJSONObject(i);
                 if (a == null) continue;
                 int[] effect = {0, 1}; // {changed, counts as a failure when unchanged}
+                svc.note("log.txt", t() + "  ... " + describe(a), true);
                 String outcome = perform(a, effect);
                 history.add(describe(a) + ": " + outcome);
-                report.log.append("  ").append(describe(a)).append(": ").append(outcome).append('\n');
+                trace(report, t() + "  " + describe(a) + ": " + outcome);
+                String verb = a.optString("do");
+                List<String> fresh = verb.equals("wait") || verb.equals("scroll") ? new ArrayList<String>() : appeared(knownRefs, knownKeys);
+                if (!fresh.isEmpty() && i < Math.min(actions.length(), MAX_ACTIONS) - 1) {
+                    // Something new is on screen (an open list, a revealed question): the rest of the batch was
+                    // decided without it and may now land on the wrong thing.
+                    String msg = "the screen changed (new: " + android.text.TextUtils.join(", ", fresh.subList(0, Math.min(6, fresh.size())))
+                            + "); the remaining planned action(s) were not carried out - decide them again";
+                    history.add(msg);
+                    trace(report, t() + "  " + msg);
+                    if (effect[0] == 1) report.acted++;
+                    allTookEffect = false;
+                    break;
+                }
                 if (effect[0] == 1) report.acted++;
                 else {
                     report.failed += effect[1];

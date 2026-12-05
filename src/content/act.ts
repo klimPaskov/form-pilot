@@ -5,7 +5,7 @@
 
 import type { ActResult, Action, Trusted } from '../shared/agent';
 import { clean, hasLayout, wait } from './dom';
-import { deepActive, elementOf, frameOffset, hit, isForbidden, signature } from './snapshot';
+import { deepActive, elementOf, frameOffset, hit, isForbidden, newElementsSinceObserve, signature } from './snapshot';
 
 interface Point {
   x: number;
@@ -379,6 +379,15 @@ async function keyAction(el: HTMLElement | undefined, name: string): Promise<Act
 
 /** Carries out one action. `scale` is screenshot pixels per CSS pixel (coordinates arrive in screenshot pixels). */
 export async function perform(a: Action, scale = 1): Promise<ActResult> {
+  const result = await carryOut(a, scale);
+  if (result.ok && a.do !== 'wait' && a.do !== 'scroll') {
+    const appeared = newElementsSinceObserve();
+    if (appeared.length) result.appeared = appeared.slice(0, 6);
+  }
+  return result;
+}
+
+async function carryOut(a: Action, scale: number): Promise<ActResult> {
   const off = frameOffset() ?? { x: 0, y: 0 };
   const local = (x: number, y: number): Point => ({ x: x / scale - off.x, y: y / scale - off.y });
   const el = a.ref ? elementOf(a.ref) : undefined;

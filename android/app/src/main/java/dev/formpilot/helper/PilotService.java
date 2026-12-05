@@ -83,6 +83,17 @@ public class PilotService extends AccessibilityService {
                     for (String key : new String[] {"baseUrl", "apiKey"}) {
                         if (intent.hasExtra(key)) new Prefs(PilotService.this).set(key, intent.getStringExtra(key));
                     }
+                    // --es gesture "x1,y1,x2,y2,hold,move,steps": a raw drag, for tuning gestures on test devices.
+                    String g = intent.getStringExtra("gesture");
+                    if (g != null) {
+                        final String[] v = g.split(",");
+                        worker.execute(() -> {
+                            boolean ok = Agent.rawDrag(PilotService.this, Float.parseFloat(v[0]), Float.parseFloat(v[1]), Float.parseFloat(v[2]), Float.parseFloat(v[3]),
+                                    Long.parseLong(v[4]), Long.parseLong(v[5]), Integer.parseInt(v[6]));
+                            note("dump.txt", "gesture " + g + " dispatched=" + ok, false);
+                        });
+                        return;
+                    }
                     String act = intent.getStringExtra("do");
                     if (act != null) activate("form".equals(act) ? FORM : "hold".equals(act) ? PAGE : "agent".equals(act) ? GENERAL : ONE);
                     else if (intent.hasExtra("baseUrl") || intent.hasExtra("apiKey")) note("dump.txt", "settings updated", false);
@@ -415,7 +426,7 @@ public class PilotService extends AccessibilityService {
     private void general(Claude claude, String hint) {
         try {
             Agent.Report r = new Agent(this, claude).run(hint, true, () -> cancel);
-            note("log.txt", "AGENT done=" + r.done + " blocked=" + r.blocked + " acted=" + r.acted + " failed=" + r.failed + " steps=" + r.steps + "\n" + r.log, true);
+            note("log.txt", "AGENT done=" + r.done + " blocked=" + r.blocked + " acted=" + r.acted + " failed=" + r.failed + " steps=" + r.steps, true);
             show(r.blocked || r.empty ? RED : r.done && !"low".equals(r.confidence) && !cancel ? GREEN : AMBER, r.summary(cancel));
         } catch (Claude.Failure f) {
             note("log.txt", "AGENT FAIL " + f.getMessage(), true);
@@ -476,8 +487,22 @@ public class PilotService extends AccessibilityService {
     }
 
     /** A full screenshot (Android 11+), or null. */
+    /** Android refuses screenshots taken less than a third of a second apart. */
+    private long lastCapture;
+
     Bitmap captureBitmap() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long wait = 360 - (android.os.SystemClock.uptimeMillis() - lastCapture);
+            if (wait > 0) pause(wait);
+            Bitmap shot = captureOnce();
+            lastCapture = android.os.SystemClock.uptimeMillis();
+            if (shot != null) return shot;
+        }
+        return null;
+    }
+
+    private Bitmap captureOnce() {
         final Bitmap[] out = new Bitmap[1];
         final CountDownLatch done = new CountDownLatch(1);
         takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
@@ -652,6 +677,13 @@ public class PilotService extends AccessibilityService {
             boolean clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             pause(300);
             node.refresh();
+            if (typeWithInputMethod(text)) {
+                node.refresh();
+                if (holds(node, text)) {
+                    note("log.txt", "setText via input method landed now=" + node.getText(), true);
+                    return true;
+                }
+            }
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
             boolean set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
@@ -675,6 +707,20 @@ public class PilotService extends AccessibilityService {
         } finally {
             keyboard.setShowMode(SHOW_MODE_AUTO);
         }
+    }
+
+    /** Types like a keyboard: replaces the focused field's content through the input connection. */
+    private boolean typeWithInputMethod(String text) {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        android.accessibilityservice.InputMethod im = getInputMethod();
+        if (im == null) return false;
+        android.accessibilityservice.InputMethod.AccessibilityInputConnection ic = null;
+        for (int i = 0; i < 6 && (ic = im.getCurrentInputConnection()) == null; i++) pause(100);
+        if (ic == null) return false;
+        ic.performContextMenuAction(android.R.id.selectAll);
+        ic.commitText(text, 1, null);
+        pause(350);
+        return true;
     }
 
     private static boolean holds(AccessibilityNodeInfo node, String text) {
@@ -762,7 +808,7 @@ public class PilotService extends AccessibilityService {
     }
 
     /** Debug builds only: keeps a small private trace of what happened, readable over adb with run-as. */
-    private void note(String file, String text, boolean append) {
+    void note(String file, String text, boolean append) {
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
         try (java.io.FileOutputStream out = openFileOutput(file, append ? MODE_APPEND : MODE_PRIVATE)) {
             out.write((text + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));

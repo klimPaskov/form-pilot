@@ -131,6 +131,14 @@ export async function runAgent(io: AgentIO, opts: AgentOptions): Promise<AgentRe
           }
         }
         history.push(`${describe(actions[i])}: ${outcome(result)}`);
+        if (result.appeared?.length && i < actions.length - 1) {
+          // Something new is on screen (an open dropdown, a revealed question): the remaining planned
+          // actions were decided without it and may now land on the wrong thing.
+          history.push(`the screen changed (new: ${result.appeared.join(', ')}); the remaining ${actions.length - 1 - i} planned action(s) were not carried out - decide them again`);
+          if (result.changed) report.acted++;
+          allTookEffect = false;
+          break;
+        }
         if (result.changed) report.acted++;
         else {
           if (!result.unverifiable) report.failed++;

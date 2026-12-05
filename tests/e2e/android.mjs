@@ -14,7 +14,6 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import puppeteer from 'puppeteer';
 import { startMock } from './mock-claude.mjs';
 
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
@@ -79,6 +78,11 @@ shell(`settings put secure enabled_accessibility_services ${PKG}/${PKG}.PilotSer
 shell('settings put secure accessibility_enabled 1');
 shell(`echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line`);
 shell('am set-debug-app --persistent com.android.chrome');
+try {
+  shell('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS'); // otherwise Chrome covers the page with a prompt
+} catch {
+  /* older images have no such permission */
+}
 shell('settings put system screen_off_timeout 1800000');
 shell('input keyevent KEYCODE_WAKEUP');
 await sleep(3000);
@@ -89,14 +93,24 @@ const pages = await serveStatic(PAGES);
 const mock = await startMock(MOCK, bridge);
 const results = [];
 
+/** Asks the page, through Chrome's remote debugging port, what it thinks of its own state. */
 async function verdict(url) {
-  const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${DEVTOOLS}`, defaultViewport: null });
-  try {
-    const page = (await browser.pages()).find((p) => p.url() === url);
-    return page ? await page.evaluate(() => ({ ...document.body.dataset })) : { error: 'page not found in Chrome' };
-  } finally {
-    await browser.disconnect();
-  }
+  const targets = await (await fetch(`http://127.0.0.1:${DEVTOOLS}/json`)).json();
+  const target = targets.find((t) => t.type === 'page' && t.url === url);
+  if (!target) return { error: `page not found in Chrome (${targets.map((t) => t.url).join(', ').slice(0, 120)})` };
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ error: 'no reply from Chrome' }), 8000);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'JSON.stringify({...document.body.dataset})', returnByValue: true } }));
+    ws.onmessage = (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id !== 1) return;
+      clearTimeout(timer);
+      ws.close();
+      resolve(JSON.parse(msg.result?.result?.value ?? '{"error":"no value"}'));
+    };
+    ws.onerror = () => resolve({ error: 'could not reach Chrome' });
+  });
 }
 
 try {
