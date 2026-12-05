@@ -168,6 +168,10 @@ final class Agent {
 
     private void walk(AccessibilityNodeInfo n, List<Node> out, int depth) {
         if (n == null || depth > 60 || out.size() >= MAX_NODES) return;
+        // The browser's own controls (address bar, tabs, menu) are never part of the task.
+        String id = n.getViewIdResourceName();
+        if (id != null && (id.endsWith(":id/control_container") || id.endsWith(":id/toolbar") || id.endsWith(":id/toolbar_container")
+                || id.endsWith(":id/url_bar") || id.endsWith(":id/location_bar") || id.endsWith(":id/bottom_container"))) return;
         String kind = kindOf(n);
         Rect r = new Rect();
         n.getBoundsInScreen(r);

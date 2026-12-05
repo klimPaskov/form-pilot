@@ -41,7 +41,9 @@ const CASES = [
   { page: 'multistep', do: 'agent' },
   { page: 'touch', do: 'agent' },
   { page: 'guard', do: 'agent' },
-  { page: 'connect', do: 'agent', bridgeOnly: true }, // its dots have no text: only a planner that can see can do it
+  // Its dots have no text (only a planner that can see can find them), and it listens to the mouse only:
+  // Chrome on Android never turns a finger drag into mouse events, so it cannot be done by touch at all.
+  { page: 'connect', do: 'agent', bridgeOnly: true, known: 'the page reacts to a mouse only, which a touch screen cannot produce' },
 ].filter((c) => (!only || only.includes(c.page)) && (bridge || !c.bridgeOnly));
 
 const serial = execFileSync('adb', ['devices']).toString().split('\n').map((l) => l.split('\t')[0]).find((s) => s.startsWith('emulator-'));

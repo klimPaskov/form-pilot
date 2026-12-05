@@ -46,8 +46,8 @@ There was no access to a physical device or to working API credit. Instead:
 | --- | --- | --- |
 | Unit tests (detection, executor ladders, loop recovery, protocol) | 64 pass | — |
 | 21 lab exercises, scripted planner, real extension in Chrome for Testing | 21 / 21 | — |
-| Same lab exercises on an emulator (Pixel 6, Android 14 / Chrome 113 and Android 15 / Chrome 124), scripted planner | — | see release notes |
-| A separate model as the planner, seeing only the outline, screenshot and history (bridge mode) | 19 / 19 | see release notes |
+| Same lab exercises on an emulator (Pixel 6, Android 15 / Chrome 124), scripted planner | — | 12 / 12, plus 1 Chrome limitation |
+| A separate model (Claude Sonnet) as the planner, seeing only the outline, screenshot and history (bridge mode), two rounds | 21 / 21 | 12 / 12, plus 2 known limitations |
 | krillion.io live: question found, answer typed | yes (fast path, by hand) | — |
 | Real Claude end to end | not possible (no credit) | not possible (no credit) |
 
@@ -60,6 +60,11 @@ There was no access to a physical device or to working API credit. Instead:
 - Android: on Chrome 113 (Android 14 emulator) a second native drag-and-drop on the same page does
   not start, even with Android's own `input draganddrop` — a Chrome bug, not fixable from the helper.
 - Android: pages that only listen to the mouse cannot be dragged by touch (neither by a person).
+- Android emulator (Chrome 124): one screenshot of a page with a canvas came out blank; the same page
+  captured normally on Android 14. Probably an emulator graphics quirk, not verified on a phone.
+- Android: Chrome 124 does not support touch drag-and-drop for web pages on a phone-sized screen at all
+  (Android's own `input draganddrop` fails too). When dragging has no effect, the helper says so and
+  the planner switches to tapping pairs where the page allows it.
 - Exercises drawn entirely on a canvas, and coordinate-only targets, depend on reading the screenshot;
   they are slower and less certain.
 - Cross-origin frames inside cross-origin frames are not read.
