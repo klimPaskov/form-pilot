@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: touch-only drag</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .chip { touch-action: none; }
+      #box { margin-top: 30px; width: 420px; min-height: 120px; }
+    </style>
+  </head>
+  <body>
+    <h1>Even numbers</h1>
+    <p>Drag every even number into the box. Leave the odd numbers where they are.</p>
+    <div class="row" id="pool">
+      <div class="chip num">7</div>
+      <div class="chip num">12</div>
+      <div class="chip num">5</div>
+      <div class="chip num">8</div>
+    </div>
+    <div class="zone" id="box"><b>Even numbers</b></div>
+    <script>
+      // Written for phones: it listens for touch events only.
+      const box = document.getElementById('box');
+      const check = () => lab.solved([...box.querySelectorAll('.num')].map((n) => n.textContent).sort().join() === '12,8' && true, box.textContent);
+      for (const chip of document.querySelectorAll('.num')) {
+        let start = null;
+        chip.addEventListener('touchstart', (e) => {
+          const t = e.touches[0];
+          start = { x: t.clientX, y: t.clientY };
+          e.preventDefault();
+        });
+        chip.addEventListener('touchmove', (e) => {
+          if (!start) return;
+          const t = e.touches[0];
+          chip.style.transform = `translate(${t.clientX - start.x}px, ${t.clientY - start.y}px)`;
+          e.preventDefault();
+        });
+        chip.addEventListener('touchend', (e) => {
+          if (!start) return;
+          start = null;
+          const t = e.changedTouches[0];
+          chip.style.transform = '';
+          const r = box.getBoundingClientRect();
+          const inside = t.clientX > r.left && t.clientX < r.right && t.clientY > r.top && t.clientY < r.bottom;
+          (inside ? box : document.getElementById('pool')).append(chip);
+          check();
+        });
+      }
+    </script>
+  </body>
+</html>

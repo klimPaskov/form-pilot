@@ -49,3 +49,17 @@ export async function screenshot(windowId: number, caption: string, rect?: Rect,
     return null;
   }
 }
+
+/** Screenshot of the visible tab resized to `width` x `height`, so its pixels match the outline's coordinates. */
+export async function viewportShot(windowId: number, width: number, height: number): Promise<ImageInput | null> {
+  try {
+    const url = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 85 });
+    const bmp = await createImageBitmap(await (await fetch(url)).blob());
+    const canvas = new OffscreenCanvas(Math.max(1, width), Math.max(1, height));
+    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+    return { caption: 'Screenshot of the screen (element numbers are drawn at their top-left corners):', mediaType: 'image/jpeg', data: await toBase64(blob) };
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: picture question on a canvas</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Shapes</h1>
+    <p>Click the triangle in the picture.</p>
+    <!-- Nothing inside a canvas exists as an element: it can only be understood by looking at it
+         and used by position. -->
+    <canvas id="c" width="600" height="260" style="border: 1px solid #555"></canvas>
+    <script>
+      const canvas = document.getElementById('c');
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#e45c5c';
+      g.beginPath();
+      g.arc(100, 130, 60, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#5c8ee4';
+      g.fillRect(240, 70, 120, 120);
+      g.fillStyle = '#58b368';
+      g.beginPath();
+      g.moveTo(500, 60);
+      g.lineTo(570, 200);
+      g.lineTo(430, 200);
+      g.closePath();
+      g.fill();
+      let last = '';
+      canvas.addEventListener('click', (e) => {
+        const r = canvas.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = e.clientY - r.top;
+        last = x < 200 ? 'circle' : x < 400 ? 'square' : 'triangle';
+        g.clearRect(0, 232, 600, 28);
+        g.fillStyle = '#000';
+        g.font = '14px sans-serif';
+        g.fillText(`You picked the ${last}`, 10, 252);
+        lab.solved(x > 430 && x < 570 && y > 60 && y < 200, `${last} ${x | 0},${y | 0}`);
+      });
+    </script>
+  </body>
+</html>

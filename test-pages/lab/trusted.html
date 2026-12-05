@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: options that ignore scripted clicks</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      [role='button'] { cursor: pointer; }
+      [aria-pressed='true'] { background: #1a73e8; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>Astronomy</h1>
+    <p>Which is the largest planet in the Solar System?</p>
+    <!-- These handlers act only on events the browser itself generated (event.isTrusted). -->
+    <div class="row">
+      <div class="chip" role="button" aria-pressed="false" tabindex="0">Mars</div>
+      <div class="chip" role="button" aria-pressed="false" tabindex="0">Jupiter</div>
+      <div class="chip" role="button" aria-pressed="false" tabindex="0">Venus</div>
+    </div>
+    <script>
+      const options = [...document.querySelectorAll('[role=button]')];
+      for (const o of options) {
+        o.addEventListener('click', (e) => {
+          if (!e.isTrusted) return;
+          for (const other of options) other.setAttribute('aria-pressed', String(other === o));
+          lab.solved(o.textContent === 'Jupiter', o.textContent);
+        });
+      }
+    </script>
+  </body>
+</html>

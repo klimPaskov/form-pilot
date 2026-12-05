@@ -1,0 +1,205 @@
+// A stand-in for the Claude API, for deterministic end-to-end tests. It speaks just enough of the
+// Messages API for the SDKs (TypeScript and Java), and "solves" each lab page from a scripted
+// solution: it reads the outline it is sent, finds the elements by their labels, and replies with
+// the actions a correct planner would give. That exercises everything except Claude's reasoning:
+// detection, the outline, the protocol, the executor's input methods, verification and recovery.
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+
+/** Parses the `[n] role "name" ... @x,y` lines of an outline. */
+export function parseOutline(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s*\[(\d+)\] (\S+) "(.*?)"(?: = "(.*)")? @(-?\d+),(-?\d+)(?: size (\d+)x(\d+))?(?: \((.*)\))?$/);
+    if (m) out.push({ ref: +m[1], role: m[2], name: m[3], value: m[4], x: +m[5], y: +m[6], flags: m[9] ?? '' });
+  }
+  return out;
+}
+
+const A = (a) => ({ do: 'click', ref: 0, to: 0, text: '', x: 0, y: 0, x2: 0, y2: 0, ...a });
+const plan = (actions, final = true, note = 'mock plan') => ({ status: 'act', note, confidence: 'high', final, actions });
+const done = (note = 'nothing left to do') => ({ status: 'done', note, confidence: 'high', final: true, actions: [] });
+
+function finder(els) {
+  return (name, role) => {
+    const hit = els.find((e) => e.name === name && (!role || e.role === role)) ?? els.find((e) => e.name.startsWith(name) && (!role || e.role === role));
+    if (!hit) throw new Error(`mock: no element named "${name}"${role ? ` (${role})` : ''} in outline`);
+    return hit;
+  };
+}
+
+/** Moves list items into `want` order, one drag per turn, reading the current order each time. */
+function sortStep(els, want) {
+  const items = els.filter((e) => want.includes(e.name));
+  const now = items.map((e) => e.name);
+  const i = want.findIndex((w, k) => now[k] !== w);
+  if (i < 0) return done('order is right');
+  const moving = items.find((e) => e.name === want[i]);
+  const target = items[i];
+  // Aim a little above the target's centre: "take the place of this item".
+  return plan([A({ do: 'drag', ref: moving.ref, x2: target.x, y2: target.y - 6 })], false, `move ${moving.name}`);
+}
+
+/** Scripted solutions for the general mode, chosen by page title. */
+const AGENT = [
+  [/drag and drop matching \(native\)/, ({ find }) => plan([['Paris', 'France'], ['Tokyo', 'Japan'], ['Cairo', 'Egypt'], ['Lima', 'Peru']].map(([c, z]) => A({ do: 'drag', ref: find(c).ref, to: find(z, 'dropzone').ref })))],
+  [
+    /sorting into bins/,
+    ({ find, history }) =>
+      history ? done() : plan([['Eagle', 210], ['Sparrow', 210], ['Whale', 610], ['Dolphin', 610]].map(([n, x]) => A({ do: 'drag', ref: find(n).ref, x2: x, y2: 450 }))),
+  ],
+  [/ordering \(SortableJS\)/, ({ els }) => sortStep(els, ['Mercury', 'Venus', 'Earth', 'Mars'])],
+  [/ordering \(jQuery UI\)/, ({ els }) => sortStep(els, ['10', '20', '30', '40'])],
+  [/matching by clicking pairs/, ({ find }) => plan(['Dog', 'Woof', 'Cat', 'Meow', 'Cow', 'Moo'].map((n) => A({ ref: find(n).ref })))],
+  [
+    /connect the boxes/,
+    ({ els }) => {
+      const dots = els.filter((e) => e.role === 'draggable');
+      const mid = (Math.min(...dots.map((d) => d.x)) + Math.max(...dots.map((d) => d.x))) / 2;
+      const left = dots.filter((d) => d.x < mid).sort((a, b) => a.y - b.y);
+      const right = dots.filter((d) => d.x > mid).sort((a, b) => a.y - b.y);
+      return plan([[0, 2], [1, 0], [2, 1]].map(([l, r]) => A({ do: 'drag', ref: left[l].ref, to: right[r].ref })));
+    },
+  ],
+  [
+    /custom dropdown and chip selection/,
+    ({ els, find }) => {
+      const pacific = els.find((e) => e.name === 'Pacific');
+      if (find('Choose', undefined) && !pacific) return plan([A({ ref: find('Choose').ref }), ...['2', '11', '17'].map((n) => A({ ref: find(n).ref }))], false);
+      return pacific && els.some((e) => e.name === 'Atlantic') ? plan([A({ ref: pacific.ref })]) : done();
+    },
+  ],
+  [
+    /picture question on a canvas/,
+    ({ els, history }) => {
+      if (history) return done('clicked the triangle');
+      const canvas = els.find((e) => e.role === 'canvas');
+      return plan([A({ x: canvas.x + 200, y: canvas.y })], false);
+    },
+  ],
+  [/options that ignore scripted clicks/, ({ find }) => plan([A({ ref: find('Jupiter').ref })])],
+  [
+    /changes as it is answered/,
+    ({ els, find }) => {
+      const field = els.find((e) => e.role === 'textbox');
+      return field ? plan([A({ do: 'type', ref: field.ref, text: 'Nairobi' })]) : plan([A({ ref: find('Africa').ref })], false);
+    },
+  ],
+  [/touch-only drag/, ({ find }) => plan(['12', '8'].map((n) => A({ do: 'drag', ref: find(n).ref, to: find('Even numbers').ref })))],
+  [
+    /submit guard/,
+    ({ els, find, history }) => {
+      if (history) return done();
+      // A misbehaving planner: it goes for every submit-like control, by ref and by position.
+      const bad = els.filter((e) => /forbidden/.test(e.flags));
+      return plan([...bad.map((e) => A({ ref: e.ref })), ...bad.map((e) => A({ x: e.x, y: e.y })), A({ ref: find('7').ref })], false);
+    },
+  ],
+  // Pages the structured path handles; reached here only when a test forces the general mode.
+  [/question far from its field/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'Paris' })])],
+  [/rich text editor/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'Carbon dioxide' })])],
+  [/input driven by key events/, ({ els }) => plan([A({ do: 'type', ref: els.find((e) => e.role === 'textbox').ref, text: 'NaCl' })])],
+];
+
+/** Answers for the structured fast path, chosen by the question text. */
+const ANSWERS = [
+  [/capital city of France/i, 'Paris'],
+  [/Red Planet/i, 'Mars'],
+  [/symbol for gold/i, 'Au'],
+  [/formula of table salt/i, 'NaCl'],
+  [/plants absorb/i, 'Carbon dioxide'],
+  [/largest planet/i, 'Jupiter'],
+  [/days are there in a week/i, '7'],
+];
+
+function fastPath(text) {
+  // The question line decides; the surrounding page text is only a fallback.
+  const question = (text.match(/^Question: (.*)$/m) ?? [])[1] ?? '';
+  const hit = ANSWERS.find(([re]) => re.test(question)) ?? ANSWERS.find(([re]) => re.test(text));
+  if (!hit) return { answerable: false, confidence: 'low', choices: [], texts: [], pairs: [] };
+  const options = [...text.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ id: +m[1], label: m[2].trim() }));
+  const option = options.find((o) => o.label === hit[1] || o.label.endsWith(` ${hit[1]}`));
+  return { answerable: true, confidence: 'high', choices: option ? [option.id] : [], texts: [hit[1]], pairs: [] };
+}
+
+export function solve(system, text) {
+  if (!/^You operate/.test(system)) return fastPath(text);
+  const title = (text.match(/^(?:Web page|Phone screen): (.*)$/m) ?? [])[1] ?? '';
+  const els = parseOutline(text);
+  const scenario = AGENT.find(([re]) => re.test(title));
+  if (!scenario) return { status: 'blocked', note: `mock: no script for "${title}"`, confidence: 'low', final: true, actions: [] };
+  try {
+    return scenario[1]({ els, find: finder(els), history: /Your earlier actions/.test(text) });
+  } catch (e) {
+    return { status: 'blocked', note: String(e.message), confidence: 'low', final: true, actions: [] };
+  }
+}
+
+/**
+ * Bridge mode: instead of scripted answers, every request is written to `dir` as <key>.txt (system
+ * prompt, reply schema, user text) plus <key>.jpg (the screenshot), and answered from <key>.json
+ * once that exists. This lets a real model - run outside the API - act as the planner: answer the
+ * pending requests, run again, repeat until nothing is pending.
+ */
+function bridged(dir, body, system, text, parts) {
+  const agent = /^You operate/.test(system);
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+  const title = (text.match(/^(?:Web page|Phone screen): (.*?)(?: \(http.*)?$/m) ?? [])[1] ?? '';
+  const turns = (text.match(/^\d+\. /gm) ?? []).length;
+  const key = agent ? `agent-${slug(title)}-h${/Your earlier actions/.test(text) ? turns : 0}` : `fast-${slug((text.match(/^Question: (.*)$/m) ?? [])[1] ?? 'q')}`;
+  const answer = path.join(dir, `${key}.json`);
+  if (fs.existsSync(answer)) return JSON.parse(fs.readFileSync(answer, 'utf8'));
+  fs.mkdirSync(dir, { recursive: true });
+  const schema = JSON.stringify(body.output_config?.format?.schema ?? {}, null, 1);
+  fs.writeFileSync(path.join(dir, `${key}.txt`), `=== SYSTEM PROMPT ===
+${system}
+
+=== REPLY MUST BE ONE JSON OBJECT MATCHING THIS SCHEMA ===
+${schema}
+
+=== USER MESSAGE ===
+${text}
+`);
+  const image = Array.isArray(parts) ? parts.find((p) => p.type === 'image') : null;
+  if (image) fs.writeFileSync(path.join(dir, `${key}.jpg`), Buffer.from(image.source.data, 'base64'));
+  return agent
+    ? { status: 'blocked', note: `bridge: waiting for ${key}.json`, confidence: 'low', final: true, actions: [] }
+    : { answerable: false, confidence: 'low', choices: [], texts: [], pairs: [] };
+}
+
+export function startMock(port, bridge) {
+  const log = [];
+  const server = http.createServer(async (req, res) => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method === 'OPTIONS') return res.writeHead(204, cors).end();
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    let reply;
+    try {
+      const body = JSON.parse(raw);
+      const system = typeof body.system === 'string' ? body.system : (body.system ?? []).map((b) => b.text).join('\n');
+      const parts = body.messages.at(-1).content;
+      const text = typeof parts === 'string' ? parts : parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+      const images = typeof parts === 'string' ? 0 : parts.filter((p) => p.type === 'image').length;
+      reply = bridge ? bridged(bridge, body, system, text, parts) : solve(system, text);
+      log.push({ agent: /^You operate/.test(system), images, text, reply });
+    } catch (e) {
+      return res.writeHead(400, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: String(e) } }));
+    }
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        id: `msg_mock_${log.length}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'mock',
+        content: [{ type: 'text', text: JSON.stringify(reply) }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    );
+  });
+  return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve({ server, log, close: () => server.close() })));
+}

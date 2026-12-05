@@ -1,0 +1,9 @@
+body { font: 15px/1.45 system-ui, sans-serif; margin: 16px 24px; max-width: 900px; }
+h1 { font-size: 19px; margin: 0 0 6px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.chip { padding: 8px 14px; border: 1px solid #555; border-radius: 8px; background: #f3f6ff; user-select: none; }
+.zone { min-width: 150px; min-height: 64px; padding: 6px 8px; border: 2px dashed #888; border-radius: 8px; }
+.zone b { display: block; font-size: 13px; }
+ul.list { list-style: none; padding: 0; width: 260px; }
+ul.list li { padding: 8px 12px; margin: 5px 0; border: 1px solid #555; border-radius: 6px; background: #fff; }
+button { font: inherit; padding: 5px 12px; }

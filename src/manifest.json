@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Form Pilot",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Answers the current form or quiz question with Claude, one question per shortcut press.",
   "permissions": [
     "scripting",
-    "storage"
+    "storage",
+    "debugger"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -36,6 +37,12 @@
         "default": "Alt+Shift+W"
       },
       "description": "Answer every page of the form (never submits)"
+    },
+    "answer-agent": {
+      "suggested_key": {
+        "default": "Alt+Shift+Q"
+      },
+      "description": "General mode: work on whatever is on screen (drag, match, sort, custom widgets)"
     }
   }
 }

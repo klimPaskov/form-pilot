@@ -1,4 +1,6 @@
+import type { Plan } from '../shared/agent';
 import type { Answer, Question, Settings } from '../shared/types';
+import type { PlanInput } from './agent-prompt';
 
 export interface ImageInput {
   caption: string;
@@ -18,9 +20,17 @@ export interface AskResult {
   plain: boolean;
 }
 
-/** The AI reasoning backend. Add a provider by implementing this one method. */
+export interface PlanResult {
+  plan: Plan;
+  plain: boolean;
+}
+
+/** The AI reasoning backend. Add a provider by implementing these two methods. */
 export interface Provider {
+  /** Answers one structured question (the fast path). */
   answer(q: Question, images: ImageInput[], settings: Settings, opts?: AskOptions): Promise<AskResult>;
+  /** Plans the next actions for whatever is on screen (the general mode). */
+  plan(input: PlanInput, image: ImageInput | null, settings: Settings, opts?: AskOptions): Promise<PlanResult>;
 }
 
 /** An error whose message is safe and useful to show to the user. */

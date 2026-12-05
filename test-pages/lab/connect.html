@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: connect the boxes with lines</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      #board { position: relative; width: 640px; height: 300px; user-select: none; }
+      .box { position: absolute; width: 190px; padding: 10px 12px; border: 1px solid #555; border-radius: 8px; background: #fff; box-sizing: border-box; }
+      .l { left: 0; }
+      .r { left: 450px; }
+      .dot { position: absolute; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; background: #1a73e8; cursor: crosshair; }
+      .l .dot { right: -9px; }
+      .r .dot { left: -9px; }
+      svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Chemical formulas</h1>
+    <p>Connect each formula to its name: drag from the dot of a formula to the dot of the matching name.</p>
+    <div id="board">
+      <svg id="lines"></svg>
+      <div class="box l" style="top: 10px" data-k="water">H₂O<span class="dot"></span></div>
+      <div class="box l" style="top: 110px" data-k="salt">NaCl<span class="dot"></span></div>
+      <div class="box l" style="top: 210px" data-k="co2">CO₂<span class="dot"></span></div>
+      <div class="box r" style="top: 10px" data-k="salt">Table salt<span class="dot"></span></div>
+      <div class="box r" style="top: 110px" data-k="co2">Carbon dioxide<span class="dot"></span></div>
+      <div class="box r" style="top: 210px" data-k="water">Water<span class="dot"></span></div>
+    </div>
+    <script>
+      const board = document.getElementById('board');
+      const lines = document.getElementById('lines');
+      const links = new Map(); // left box -> right box
+      let from = null;
+      let temp = null;
+      const at = (dot) => {
+        const b = board.getBoundingClientRect();
+        const r = dot.getBoundingClientRect();
+        return { x: r.left + r.width / 2 - b.left, y: r.top + r.height / 2 - b.top };
+      };
+      const line = (a, b, color) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="3"/>`;
+      const draw = () => {
+        lines.innerHTML = [...links].map(([a, b]) => line(at(a.querySelector('.dot')), at(b.querySelector('.dot')), '#2e9e5b')).join('') + (temp ?? '');
+        lab.solved(links.size === 3 && [...links].every(([a, b]) => a.dataset.k === b.dataset.k));
+      };
+      for (const dot of document.querySelectorAll('.l .dot')) {
+        dot.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          from = dot.parentElement;
+        });
+      }
+      document.addEventListener('mousemove', (e) => {
+        if (!from) return;
+        const b = board.getBoundingClientRect();
+        temp = line(at(from.querySelector('.dot')), { x: e.clientX - b.left, y: e.clientY - b.top }, '#999');
+        draw();
+      });
+      document.addEventListener('mouseup', (e) => {
+        if (!from) return;
+        const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('.r');
+        if (target) {
+          for (const [a, b] of links) if (b === target) links.delete(a);
+          links.set(from, target);
+        }
+        from = null;
+        temp = null;
+        draw();
+      });
+    </script>
+  </body>
+</html>

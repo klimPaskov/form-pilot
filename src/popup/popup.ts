@@ -4,7 +4,7 @@ import { BAKED_KEY, DEFAULTS, MODELS, saveSettings } from '../shared/settings';
 import type { Settings } from '../shared/types';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'autoSocrative'] as const;
+const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'autoSocrative', 'agent'] as const;
 const SELECTS = ['model', 'effort', 'indicator'] as const;
 
 async function init(): Promise<void> {
@@ -25,6 +25,10 @@ async function init(): Promise<void> {
     el.value = s[id];
     el.addEventListener('change', () => void saveSettings({ [id]: el.value }));
   }
+
+  const trusted = $<HTMLInputElement>('trustedInput');
+  trusted.checked = s.trustedInput !== 'off';
+  trusted.addEventListener('change', () => void saveSettings({ trustedInput: trusted.checked ? 'auto' : 'off' }));
 
   const key = $<HTMLInputElement>('apiKey');
   key.value = stored.apiKey ?? '';

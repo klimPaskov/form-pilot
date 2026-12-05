@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: rich text editor with its own model</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      #ed { border: 1px solid #555; border-radius: 6px; min-height: 60px; padding: 8px; width: 520px; }
+    </style>
+  </head>
+  <body>
+    <h1>Biology</h1>
+    <p>Which gas do plants absorb from the air for photosynthesis? Answer in one or two words.</p>
+    <!-- Like Slate/Lexical/ProseMirror: the editor owns the text. It applies edits only from
+         beforeinput events and re-renders from its model, discarding any other change to the DOM. -->
+    <div id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Your answer"></div>
+    <script>
+      const ed = document.getElementById('ed');
+      let model = '';
+      const render = () => {
+        if (ed.textContent !== model) ed.textContent = model;
+        lab.solved(/carbon dioxide|co2|co₂/i.test(model), model);
+      };
+      ed.addEventListener('beforeinput', (e) => {
+        e.preventDefault();
+        const all = String(getSelection()).length >= model.length;
+        if (e.inputType === 'insertText' || e.inputType === 'insertFromPaste' || e.inputType === 'insertReplacementText') {
+          const data = e.data ?? e.dataTransfer?.getData('text/plain') ?? '';
+          model = all ? data : model + data;
+        } else if (e.inputType.startsWith('delete')) model = all ? '' : model.slice(0, -1);
+        render();
+      });
+      ed.addEventListener('input', render);
+    </script>
+  </body>
+</html>

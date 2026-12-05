@@ -99,7 +99,7 @@ export const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout
  */
 export function precedingText(start: Element, hasControl: (e: Element) => boolean): string {
   let node: Element | null = start;
-  for (let depth = 0; node && depth < 5 && !node.matches('body,html'); depth++, node = node.parentElement) {
+  for (let depth = 0; node && depth < 5 && !node.matches('body,html'); depth++, node = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as Element | undefined) ?? null) {
     const parts: string[] = [];
     let bare = 0; // trailing parts that came from bare text nodes
     let len = 0;

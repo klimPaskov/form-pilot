@@ -1,7 +1,9 @@
 // Content entry point. Injected on demand when a shortcut is pressed (nothing runs on pages
 // otherwise) and exposes a tiny API that the background worker calls via chrome.scripting.
 
+import type { ActResult, Action, Observation } from '../shared/agent';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, StatusState } from '../shared/types';
+import { changedSinceLastAction, perform } from './act';
 import { pickAdapter } from './adapters';
 import { applyAnswer } from './apply';
 import { detectAll, detectCurrent, isAnswered, markHandled } from './detect';
@@ -9,6 +11,7 @@ import { inView } from './dom';
 import { click } from './fill';
 import { showStatus } from './indicator';
 import { findNext } from './next';
+import { hideMarks, observe, showMarks } from './snapshot';
 import type { Detected } from './types';
 
 let current: Detected | null = null;
@@ -21,7 +24,11 @@ function describe(d: Detected): Question {
 }
 const gone: ApplyResult = { ok: false, message: 'The question is no longer on the page' };
 
+/** Screenshots sent to the planner are at most this wide; coordinates are scaled to match. */
+const MAX_SHOT_WIDTH = 1400;
+
 const api = {
+  // ---- structured fast path ----
   /** Finds the one question to answer and returns it as plain data. */
   detect(): DetectResult {
     const hit = detectCurrent();
@@ -71,6 +78,33 @@ const api = {
   /** Changes whenever the page shows different questions; used to tell whether "next" advanced. */
   signature(): string {
     return `${location.href}|${detectAll().map((d) => d.question.prompt.slice(0, 50)).join('|')}`;
+  },
+
+  // ---- general mode ----
+  /** Describes what is on screen as an outline of text and numbered elements. */
+  look(): { obs: Observation; scale: number } {
+    const width = (() => {
+      try {
+        return window.top?.innerWidth ?? window.innerWidth;
+      } catch {
+        return window.innerWidth;
+      }
+    })();
+    const scale = Math.min(1, MAX_SHOT_WIDTH / Math.max(1, width));
+    return { obs: observe(scale), scale };
+  },
+  /** Draws the element numbers for the screenshot. */
+  mark(): void {
+    showMarks();
+  },
+  unmark(): void {
+    hideMarks();
+  },
+  act(action: Action, scale: number): Promise<ActResult> {
+    return perform(action, scale);
+  },
+  changed(): Promise<boolean> {
+    return changedSinceLastAction();
   },
 
   status(state: StatusState, text: string, mode: IndicatorMode, force: boolean): void {

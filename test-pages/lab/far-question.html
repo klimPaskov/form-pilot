@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: question far from its field</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <!-- Modelled on a timed trivia game: the prompt is nowhere near the answer box, the box is
+         labelled only "Your answer", a countdown keeps changing the page, and Enter/GO submits. -->
+    <header>
+      <h1>THE DAILY DIVE</h1>
+      <p id="prompt">Prompt 3 of 7 &middot; Name the capital city of France.</p>
+    </header>
+    <div style="height: 300px; color: #789">
+      <p>── light begins to fade</p>
+      <p>most sunlight stops here ──</p>
+      <p>── sperm whales hunt below here</p>
+    </div>
+    <form id="dock">
+      <span id="timer">25</span>
+      <input class="ans" aria-label="Your answer" placeholder="type one answer…" autocomplete="off" maxlength="64" />
+      <button type="submit">GO</button>
+    </form>
+    <script>
+      const input = document.querySelector('.ans');
+      input.addEventListener('input', () => lab.solved(/^paris$/i.test(input.value.trim()), input.value));
+      document.getElementById('dock').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+      let t = 25;
+      setInterval(() => (document.getElementById('timer').textContent = String((t = t > 0 ? t - 1 : 25))), 1000);
+    </script>
+  </body>
+</html>

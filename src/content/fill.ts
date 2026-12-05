@@ -1,5 +1,6 @@
 // Form interaction: the only module that changes the page. It never clicks submit/next controls.
 
+import { typeInto } from './act';
 import { clean, isVisible, readText, wait } from './dom';
 
 const fire = (el: Element, type: string): boolean => el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
@@ -15,25 +16,14 @@ export function click(el: HTMLElement): void {
   el.click();
 }
 
-/** Sets a value the way typing would, so React/Vue-controlled inputs notice the change. */
-export function setText(el: HTMLElement, value: string): void {
-  el.focus();
-  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-    const input = el as HTMLInputElement;
-    if (input.maxLength > 0) value = value.slice(0, input.maxLength);
-    const proto = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
-    fire(el, 'change');
-  } else {
-    // contenteditable: go through the editing pipeline when the browser has one.
-    window.getSelection?.()?.selectAllChildren(el);
-    if (!document.execCommand?.('insertText', false, value)) {
-      el.textContent = value;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
-    }
-  }
+/**
+ * Replaces a field's content the way typing would, and confirms the field kept it. Several input
+ * methods are tried in turn (see typeInto); false means the page accepted none of them.
+ */
+export async function setText(el: HTMLElement, value: string): Promise<boolean> {
+  const method = await typeInto(el, value);
   el.blur(); // so the next activation is not pinned to this field by focus
+  return method !== null;
 }
 
 export function setSelect(el: HTMLSelectElement, option: HTMLOptionElement): void {

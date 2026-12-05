@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: drag and drop matching (native)</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Capitals</h1>
+    <p>Drag each capital city onto its country.</p>
+    <div class="row" id="pool">
+      <div class="chip" draggable="true" id="c-cairo">Cairo</div>
+      <div class="chip" draggable="true" id="c-paris">Paris</div>
+      <div class="chip" draggable="true" id="c-lima">Lima</div>
+      <div class="chip" draggable="true" id="c-tokyo">Tokyo</div>
+    </div>
+    <div class="row">
+      <div class="zone" data-want="c-paris"><b>France</b></div>
+      <div class="zone" data-want="c-tokyo"><b>Japan</b></div>
+      <div class="zone" data-want="c-cairo"><b>Egypt</b></div>
+      <div class="zone" data-want="c-lima"><b>Peru</b></div>
+    </div>
+    <script>
+      for (const chip of document.querySelectorAll('.chip')) chip.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', chip.id));
+      const zones = [...document.querySelectorAll('.zone')];
+      for (const zone of zones) {
+        zone.addEventListener('dragover', (e) => e.preventDefault());
+        zone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const chip = document.getElementById(e.dataTransfer.getData('text/plain'));
+          if (chip) zone.append(chip);
+          lab.solved(zones.every((z) => z.querySelector('.chip')?.id === z.dataset.want && z.querySelectorAll('.chip').length === 1));
+        });
+      }
+    </script>
+  </body>
+</html>

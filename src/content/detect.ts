@@ -5,6 +5,7 @@ import type { Choice, QImage, Question } from '../shared/types';
 import { pickAdapter, type Adapter } from './adapters';
 import { buttonChoices } from './buttons';
 import { clean, hasLayout, inView, isVisible, lca, precedingText, readText } from './dom';
+import { deepQuery, visibleText } from './snapshot';
 import type { Detected, Target } from './types';
 
 type CK = 'radio' | 'check' | 'text' | 'long' | 'select' | 'listbox';
@@ -28,6 +29,7 @@ const SKIP_TYPES = new Set(
 const PERSONAL_AUTOCOMPLETE = /name|email|tel|address|street|postal|organization|cc-|bday|username/i;
 const PERSONAL_PROMPT =
   /^(\d+[.)]\s*)?(your |full |first |last |student )?((name|surname|id( number)?|class|group|date)\s*[:*]?$|(e-?mail|phone)\b)/i;
+const GENERIC_LABEL = /^(your |my |the )?(answer|response|reply|solution|input|text|type( here| your answer)?|enter( your)?( answer| text| response)?)[\s:.…*]*$/i;
 const INLINE = new Set(['SPAN', 'LABEL', 'B', 'I', 'EM', 'STRONG', 'FONT', 'A', 'U']);
 const STOP_CLIMB = 'form,main,body,[role=main],[role=form]';
 
@@ -69,7 +71,7 @@ function classify(el: HTMLElement): CK | null {
 
 function collect(root: ParentNode): Ctl[] {
   const out: Ctl[] = [];
-  for (const el of root.querySelectorAll<HTMLElement>(CONTROL_SEL)) {
+  for (const el of deepQuery<HTMLElement>(root, CONTROL_SEL)) {
     const k = classify(el);
     if (!k) continue;
     // Radios and checkboxes are often visually hidden behind a styled label; text-like controls are not.
@@ -346,7 +348,12 @@ function build(block: Element, ctls: Ctl[], adapter: Adapter | undefined, unit: 
   const first = ctls[0].el;
   let prompt = adapter?.prompt?.(block) ?? '';
   if (!prompt) prompt = readText(unit.cloze ?? block, { exclude, labelled: new Set(optionEls), markers });
-  if (prompt.length < 3 && target.t !== 'choice' && target.t !== 'grid') prompt = labelOf(first);
+  let fieldLabel = '';
+  if (prompt.length < 3 && target.t !== 'choice' && target.t !== 'grid') {
+    // A label that only says "Answer" names the field, not the question: look around first.
+    fieldLabel = labelOf(first);
+    if (!GENERIC_LABEL.test(fieldLabel)) prompt = fieldLabel;
+  }
   // Text just before the block beats the group's own label, which is often generic ("Select one answer").
   if (prompt.length < 3 || (markers.size && prompt.length < 60)) {
     prompt = clean(`${precedingText(block, hasControl)} ${prompt}`);
@@ -355,8 +362,10 @@ function build(block: Element, ctls: Ctl[], adapter: Adapter | undefined, unit: 
     const g = first.closest('[role=radiogroup],[role=group],fieldset') as HTMLElement | null;
     prompt = (g && labelOf(g)) || prompt;
   }
-  if (prompt.length < 3) prompt = clean(first.getAttribute('placeholder') ?? first.getAttribute('title'));
+  if (prompt.length < 3) prompt = fieldLabel || clean(first.getAttribute('placeholder') ?? first.getAttribute('title'));
   if (!prompt) return null;
+  // A field that says little about itself ("Your answer"): the question is elsewhere on screen.
+  const context = !adapter?.prompt && prompt.length < 40 && hasLayout() ? visibleText(1500) : '';
   if (kind === 'blanks' && !unit.cloze) {
     prompt += ` Fields: ${of('text').map((el, i) => `[${i + 1}] ${labelOf(el) || 'answer'}`).join(', ')}`;
   }
@@ -370,6 +379,7 @@ function build(block: Element, ctls: Ctl[], adapter: Adapter | undefined, unit: 
     ...(rows && { rows: numbered(rows) }),
     ...(kind === 'blanks' && { blanks: markers.size }),
     ...(inputHint && { inputHint }),
+    ...(context && { context }),
     ...(figs.images.length && { images: figs.images }),
     ...(figs.needsShot && { needsShot: true }),
   };

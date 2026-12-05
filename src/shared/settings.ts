@@ -22,6 +22,9 @@ export const DEFAULTS: Settings = {
   visionFallback: true,
   touchButton: false,
   autoSocrative: true,
+  agent: true,
+  trustedInput: 'auto',
+  baseUrl: '',
 };
 
 /** Stored settings over defaults; an empty stored key falls back to the baked-in one. */

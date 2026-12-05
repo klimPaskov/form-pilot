@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: matching by clicking pairs</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .cols { display: flex; gap: 160px; position: relative; }
+      .card { padding: 10px 18px; margin: 10px 0; border: 1px solid #555; border-radius: 8px; cursor: pointer; background: #fff; width: 120px; }
+      .card.sel { outline: 3px solid #1a73e8; }
+      .card.paired { background: #e2f5e9; }
+      svg#lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Animal sounds</h1>
+    <p>Match each animal with the sound it makes: select an animal, then select its sound.</p>
+    <div class="cols" id="cols">
+      <svg id="lines"></svg>
+      <div id="left">
+        <div class="card" data-k="dog">Dog</div>
+        <div class="card" data-k="cat">Cat</div>
+        <div class="card" data-k="cow">Cow</div>
+      </div>
+      <div id="right">
+        <div class="card" data-k="cow">Moo</div>
+        <div class="card" data-k="dog">Woof</div>
+        <div class="card" data-k="cat">Meow</div>
+      </div>
+    </div>
+    <script>
+      const pairs = new Map(); // left card -> right card
+      let picked = null;
+      const cols = document.getElementById('cols');
+      const draw = () => {
+        const box = cols.getBoundingClientRect();
+        document.getElementById('lines').innerHTML = [...pairs]
+          .map(([a, b]) => {
+            const ra = a.getBoundingClientRect();
+            const rb = b.getBoundingClientRect();
+            return `<line x1="${ra.right - box.left}" y1="${ra.top + ra.height / 2 - box.top}" x2="${rb.left - box.left}" y2="${rb.top + rb.height / 2 - box.top}" stroke="#2e9e5b" stroke-width="3"/>`;
+          })
+          .join('');
+        for (const c of document.querySelectorAll('.card')) c.classList.toggle('paired', pairs.has(c) || [...pairs.values()].includes(c));
+        lab.solved(pairs.size === 3 && [...pairs].every(([a, b]) => a.dataset.k === b.dataset.k));
+      };
+      for (const card of document.querySelectorAll('#left .card')) {
+        card.addEventListener('click', () => {
+          picked?.classList.remove('sel');
+          picked = card;
+          card.classList.add('sel');
+        });
+      }
+      for (const card of document.querySelectorAll('#right .card')) {
+        card.addEventListener('click', () => {
+          if (!picked) return;
+          for (const [a, b] of pairs) if (b === card) pairs.delete(a);
+          pairs.set(picked, card);
+          picked.classList.remove('sel');
+          picked = null;
+          draw();
+        });
+      }
+    </script>
+  </body>
+</html>

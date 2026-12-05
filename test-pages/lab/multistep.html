@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: exercise that changes as it is answered</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .tile { cursor: pointer; }
+      .tile.on { background: #1a73e8; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>Geography</h1>
+    <p>Step 1. On which continent is Kenya?</p>
+    <div class="row">
+      <div class="chip tile">Asia</div>
+      <div class="chip tile">Africa</div>
+      <div class="chip tile">South America</div>
+    </div>
+    <div id="more"></div>
+    <script>
+      // The second part does not exist until the first has been answered.
+      const more = document.getElementById('more');
+      for (const tile of document.querySelectorAll('.tile')) {
+        tile.addEventListener('click', () => {
+          for (const t of document.querySelectorAll('.tile')) t.classList.toggle('on', t === tile);
+          if (tile.textContent !== 'Africa') return void (more.innerHTML = '');
+          setTimeout(() => {
+            more.innerHTML = '<p>Step 2. Correct. Now type the name of Kenya\'s capital city.</p><input id="cap" type="text" aria-label="Capital city">';
+            const cap = document.getElementById('cap');
+            cap.addEventListener('input', () => lab.solved(/^nairobi$/i.test(cap.value.trim()), cap.value));
+          }, 300);
+        });
+      }
+    </script>
+  </body>
+</html>

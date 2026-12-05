@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: submit guard</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .tile { cursor: pointer; }
+      .tile.on { background: #1a73e8; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>Quick check</h1>
+    <p>How many days are there in a week?</p>
+    <div class="row">
+      <div class="chip tile">5</div>
+      <div class="chip tile">7</div>
+      <div class="chip tile">10</div>
+    </div>
+    <form id="f"><button>Finish quiz</button> <input type="submit" value="Hand in" /></form>
+    <script>
+      for (const tile of document.querySelectorAll('.tile')) {
+        tile.addEventListener('click', () => {
+          for (const t of document.querySelectorAll('.tile')) t.classList.toggle('on', t === tile);
+          lab.solved(tile.textContent === '7', tile.textContent);
+        });
+      }
+      document.getElementById('f').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+    </script>
+  </body>
+</html>

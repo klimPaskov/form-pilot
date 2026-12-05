@@ -1,56 +1,76 @@
-// Shortcut controller and orchestrator. Three modes, each started by its own shortcut:
-//   one  - detect one question, ask Claude once, fill one answer, stop
-//   page - fill every unanswered question on the open page
-//   form - fill every page, pressing "next" between pages
+// Shortcut controller and orchestrator. Four modes, each with its own shortcut:
+//   one   - answer one question (structured fast path; the general mode takes over when that fails)
+//   page  - answer every unanswered question on the open page
+//   form  - answer every page, pressing "next" between pages
+//   agent - general mode: work on whatever is on screen (drag, match, sort, custom widgets)
 // No mode ever submits a form, and nothing runs between activations.
 
 import { createAnthropicProvider } from '../ai/anthropic';
+import type { PlanInput } from '../ai/agent-prompt';
 import { ProviderError, type ImageInput, type Provider } from '../ai/provider';
 import type { PageApi } from '../content/index';
+import type { ActResult, Action, Observation, Plan } from '../shared/agent';
 import { loadSettings, saveSettings } from '../shared/settings';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, Settings, StatusState } from '../shared/types';
-import { fetchImage, screenshot } from './images';
+import { agentSummary, runAgent, type AgentReport } from './agent';
+import { releaseDebugger, trustedInput } from './cdp';
+import { fetchImage, screenshot, viewportShot } from './images';
 import { FatalError, fillForm, fillPage, summary, type PageDriver, type RunReport } from './runner';
 
-type Mode = 'one' | 'page' | 'form';
+type Mode = 'one' | 'page' | 'form' | 'agent';
 type Status = (state: StatusState, text?: string, force?: boolean) => void;
-const COMMANDS: Record<string, Mode> = { answer: 'one', 'answer-page': 'page', 'answer-form': 'form' };
+const COMMANDS: Record<string, Mode> = { answer: 'one', 'answer-page': 'page', 'answer-form': 'form', 'answer-agent': 'agent' };
+const MODES = new Set<Mode>(['one', 'page', 'form', 'agent']);
 
 const provider: Provider = createAnthropicProvider();
 
 // ---- single-flight guard -----------------------------------------------------------------------------
-// A second press while a single answer is in flight (or just finished) is ignored. While a page/form
-// run is in progress, any shortcut press stops that run instead.
+// One run at a time. A shortcut pressed during a run asks that run to stop (a single structured
+// answer is too short to stop and simply finishes).
 let busy: Mode | null = null;
 let cancel = false;
 let lastEnd = 0;
+let lastStatus: { state: StatusState; text: string } | null = null;
 
 chrome.commands.onCommand.addListener((command) => {
   if (COMMANDS[command]) activate(COMMANDS[command]);
 });
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type !== 'answer') return;
-  const mode: Mode = msg.mode === 'page' || msg.mode === 'form' ? msg.mode : 'one';
+  const mode: Mode = MODES.has(msg.mode) ? msg.mode : 'one';
   // Auto mode (watch.ts) answers the tab the question appeared in, and reports nothing but answers.
   const auto = !!msg.auto && !!sender.tab?.id;
-  sendResponse({ started: activate(mode, auto ? sender.tab : undefined) });
+  sendResponse({ started: !!activate(mode, auto ? { tab: sender.tab, quiet: true } : {}) });
 });
 
-/** Starts a run unless one is in flight; returns whether it started. `autoTab` marks an auto-mode run. */
-function activate(mode: Mode, autoTab?: chrome.tabs.Tab): boolean {
+/** Starts a run unless one is in flight; returns its completion, or null if it did not start. */
+function activate(mode: Mode, target: { tab?: chrome.tabs.Tab; quiet?: boolean } = {}): Promise<void> | null {
   if (busy) {
-    if (busy !== 'one' && !autoTab) cancel = true;
-    return false;
+    if (!target.quiet) cancel = true;
+    return null;
   }
-  if (!autoTab && Date.now() - lastEnd < 500) return false;
+  if (!target.quiet && Date.now() - lastEnd < 500) return null;
   busy = mode;
   cancel = false;
-  void run(mode, autoTab).finally(() => {
+  return run(mode, target.tab, !!target.quiet).finally(() => {
     busy = null;
     lastEnd = Date.now();
   });
-  return true;
 }
+
+// For automated tests (tests/e2e): start a run on a given tab and read its final status. The
+// worker's global scope is not reachable from web pages.
+(globalThis as Record<string, unknown>).__fpTest = {
+  async run(mode: Mode, tabId: number) {
+    lastStatus = null;
+    lastEnd = 0;
+    await activate(mode, { tab: await chrome.tabs.get(tabId) });
+    return lastStatus;
+  },
+  stop() {
+    cancel = true;
+  },
+};
 
 // ---- optional page scripts ---------------------------------------------------------------------------
 async function syncScript(id: string, on: boolean, matches: string[]): Promise<void> {
@@ -62,17 +82,17 @@ async function syncScript(id: string, on: boolean, matches: string[]): Promise<v
   }
 }
 /** Optional always-on page scripts: the touch button, and auto mode on one-question-at-a-time sites. */
-async function syncTouchButton(): Promise<void> {
+async function syncPageScripts(): Promise<void> {
   const s = await loadSettings();
   await syncScript('touch', s.touchButton, ['<all_urls>']);
   await syncScript('watch', s.enabled && s.autoSocrative, ['*://*.socrative.com/*']);
 }
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === 'install' && /Android/i.test(navigator.userAgent)) await saveSettings({ touchButton: true });
-  await syncTouchButton();
+  await syncPageScripts();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings) void syncTouchButton();
+  if (area === 'local' && changes.settings) void syncPageScripts();
 });
 
 // ---- page access -------------------------------------------------------------------------------------
@@ -113,17 +133,25 @@ function badge(text: string, color = '#5f6368'): void {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+interface Ctx {
+  settings: Settings;
+  tabId: number;
+  windowId: number;
+  status: Status;
+  quiet: boolean;
+}
+
 // ---- one activation ----------------------------------------------------------------------------------
 
-async function run(mode: Mode, autoTab?: chrome.tabs.Tab): Promise<void> {
+async function run(mode: Mode, givenTab: chrome.tabs.Tab | undefined, quiet: boolean): Promise<void> {
   const settings = await loadSettings();
   if (!settings.enabled) return;
-  const quiet = !!autoTab; // auto mode: no error popups, no screenshot fallback
-  const tab = autoTab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+  const tab = givenTab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!tab?.id || !/^(https?|file):/.test(tab.url ?? '')) return quiet ? undefined : badge('!', '#d64545');
   const tabId = tab.id;
 
   const status: Status = (state, text = '', force = false) => {
+    if (state !== 'working') lastStatus = { state, text };
     badge(state === 'working' ? '…' : state === 'error' ? '!' : '✓', state === 'error' ? '#d64545' : state === 'low' ? '#d9930d' : '#2e9e5b');
     inFrames(
       tabId,
@@ -132,30 +160,37 @@ async function run(mode: Mode, autoTab?: chrome.tabs.Tab): Promise<void> {
       [state, text, settings.indicator, force],
     ).catch(() => {});
   };
+  const ctx: Ctx = { settings, tabId, windowId: tab.windowId, status, quiet };
 
   try {
     await inject(tabId);
     if (!settings.apiKey) return status('error', 'No API key set - open the Form Pilot popup');
-    if (mode === 'one') await answerOne(settings, tabId, tab.windowId, status, quiet);
-    else await answerMany(mode, settings, tabId, tab.windowId, status);
+    if (mode === 'one') await answerOne(ctx);
+    else if (mode === 'agent') await general(ctx);
+    else await answerMany(mode, ctx);
   } catch (e) {
     status('error', e instanceof Error ? e.message : String(e));
   }
 }
 
-async function answerOne(settings: Settings, tabId: number, windowId: number, status: Status, quiet = false): Promise<void> {
+async function answerOne(ctx: Ctx): Promise<void> {
+  const { settings, tabId, status } = ctx;
   const found = (
     await inFrames<DetectResult, []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.detect() ?? { found: false, score: 0 }, [])
   )
     .filter((f) => f.result?.found)
     .sort((a, b) => b.result.score - a.result.score)[0];
 
-  if (!found) return quiet ? undefined : visionOnly(settings, windowId, status);
+  if (!found) {
+    // Nothing the structured detectors recognise: hand the screen to the general mode.
+    if (ctx.quiet) return;
+    return settings.agent ? general(ctx) : visionOnly(ctx);
+  }
   const frameId = found.frameId;
   const q = found.result.question!;
 
   // Screenshot (if the question needs one) before the indicator appears, so it is not in the picture.
-  const images = await collectImages(q, windowId, frameId === 0);
+  const images = await collectImages(q, ctx.windowId, frameId === 0);
   status('working');
 
   const answer = await ask(q, images, settings);
@@ -164,7 +199,11 @@ async function answerOne(settings: Settings, tabId: number, windowId: number, st
     return status('error', 'No answer for this question - skipped');
   }
   const [applied] = await inFrames<ApplyResult, [Answer]>(tabId, [frameId], (a) => (globalThis as unknown as G).__formPilot.apply(a), [answer]);
-  if (!applied?.result.ok) return status('error', applied?.result.message ?? 'Could not fill in the answer');
+  if (!applied?.result.ok) {
+    // The simple way of filling it in did not take: let the general mode enter the same answer.
+    if (settings.agent && !ctx.quiet) return general(ctx, `the answer to "${q.prompt.slice(0, 200)}" is: ${describeAnswer(q, answer)}. Entering it the simple way failed (${applied?.result.message ?? 'unknown reason'}).`);
+    return status('error', applied?.result.message ?? 'Could not fill in the answer');
+  }
 
   const low = answer.confidence === 'low';
   const text = [applied.result.message, low ? '(low confidence - check this one)' : '', settings.explain ? answer.explanation : '']
@@ -173,8 +212,16 @@ async function answerOne(settings: Settings, tabId: number, windowId: number, st
   status(low ? 'low' : 'ok', text, low || (settings.explain && !!answer.explanation));
 }
 
+function describeAnswer(q: Question, a: Answer): string {
+  const label = (id: number): string => q.options?.[id - 1]?.label ?? String(id);
+  if (a.pairs?.length) return a.pairs.map((p) => `${q.rows?.[p.row - 1]?.label ?? p.row} -> ${label(p.option)}`).join('; ');
+  if (a.choices?.length) return a.choices.map(label).join('; ');
+  return (a.texts ?? []).join(' | ');
+}
+
 /** Fill-page and fill-form modes; the loop itself lives in runner.ts. */
-async function answerMany(mode: 'page' | 'form', settings: Settings, tabId: number, windowId: number, status: Status): Promise<void> {
+async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
+  const { settings, tabId, windowId, status } = ctx;
   const driver: PageDriver = {
     list: async () =>
       (await inFrames<Question[], []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.list() ?? [], []))
@@ -214,9 +261,67 @@ async function answerMany(mode: 'page' | 'form', settings: Settings, tabId: numb
   if (mode === 'page') await fillPage(driver, answer, ctl, report);
   else await fillForm(driver, answer, ctl, report);
 
-  if (!report.filled && !report.skipped && !report.failed) return status('error', 'No unanswered question found on this page');
+  if (!report.filled && !report.skipped && !report.failed) {
+    // No ordinary questions on this page: it may be an exercise only the general mode can work.
+    return settings.agent && !cancel ? general(ctx) : status('error', 'No unanswered question found on this page');
+  }
   status(report.failed || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
 }
+
+// ---- general mode ------------------------------------------------------------------------------------
+
+type Look = { obs: Observation; scale: number };
+
+async function general(ctx: Ctx, hint?: string): Promise<void> {
+  const { settings, tabId, windowId, status } = ctx;
+  let frameId = 0;
+  let scale = 1;
+  status('working');
+
+  const report: AgentReport = await runAgent(
+    {
+      observe: async () => {
+        const frames = (await inFrames<Look | null, []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.look() ?? null, [])).filter(
+          (f): f is Frame<Look> => !!f.result,
+        );
+        // Work in the top frame unless the exercise clearly lives in an embedded one.
+        const top = frames.find((f) => f.frameId === 0) ?? frames[0];
+        const richest = [...frames].sort((a, b) => b.result.obs.count - a.result.obs.count)[0];
+        const chosen = richest && top && richest.result.obs.count > Math.max(2, top.result.obs.count * 2) ? richest : top;
+        if (!chosen) throw new Error('This page cannot be read');
+        frameId = chosen.frameId;
+        scale = chosen.result.scale;
+        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.mark(), []);
+        return chosen.result.obs;
+      },
+      shot: (obs) => viewportShot(windowId, obs.width, obs.height),
+      unmark: async () => {
+        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
+      },
+      perform: async (a) =>
+        (await inFrames<ActResult, [Action, number]>(tabId, [frameId], (action, s) => (globalThis as unknown as G).__formPilot.act(action, s), [a, scale]))[0].result,
+      trusted: (t) => trustedInput(tabId, t),
+      changed: async () => (await inFrames<boolean, []>(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.changed(), []))[0].result,
+      finish: async () => {
+        await releaseDebugger(tabId);
+        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
+      },
+    },
+    {
+      plan: (input, image) => plan(input, image, settings),
+      cancelled: () => cancel,
+      progress: (text) => status('working', text),
+      allowTrusted: settings.trustedInput !== 'off',
+      useScreenshots: settings.visionFallback,
+      hint,
+    },
+  );
+
+  const state: StatusState = report.blocked || report.empty ? 'error' : report.done && report.confidence !== 'low' && !cancel ? 'ok' : 'low';
+  status(state, agentSummary(report, cancel), true);
+}
+
+// ---- Claude ------------------------------------------------------------------------------------------
 
 async function collectImages(q: Question, windowId: number, topFrame: boolean): Promise<ImageInput[]> {
   const fetched = await Promise.all((q.images ?? []).map(fetchImage));
@@ -229,13 +334,13 @@ async function collectImages(q: Question, windowId: number, topFrame: boolean): 
 }
 
 /** Remembers (for this browser session) that optional API features were rejected, to avoid a wasted call each time. */
-async function ask(q: Question, images: ImageInput[], settings: Settings): Promise<Answer> {
+async function withPlain<T extends { plain: boolean }>(settings: Settings, call: (plain: boolean) => Promise<T>): Promise<T> {
   const key = `plain:${settings.model}`;
   const plain = !!(await chrome.storage.session.get(key))[key];
   try {
-    const res = await provider.answer(q, images, settings, { plain });
+    const res = await call(plain);
     if (res.plain && !plain) void chrome.storage.session.set({ [key]: true });
-    return res.answer;
+    return res;
   } catch (e) {
     // A bad key or model fails identically for every question: end a multi-question run at once.
     if (e instanceof ProviderError && e.fatal) throw new FatalError(e.message);
@@ -243,10 +348,17 @@ async function ask(q: Question, images: ImageInput[], settings: Settings): Promi
   }
 }
 
-/** No form controls found: read the question from a screenshot and show the answer instead of filling it. */
-async function visionOnly(settings: Settings, windowId: number, status: Status): Promise<void> {
+const ask = async (q: Question, images: ImageInput[], settings: Settings): Promise<Answer> =>
+  (await withPlain(settings, (plain) => provider.answer(q, images, settings, { plain }))).answer;
+
+const plan = async (input: PlanInput, image: ImageInput | null, settings: Settings): Promise<Plan> =>
+  (await withPlain(settings, (plain) => provider.plan(input, image, settings, { plain }))).plan;
+
+/** General mode switched off and no form controls found: read the question from a screenshot and show the answer. */
+async function visionOnly(ctx: Ctx): Promise<void> {
+  const { settings, status } = ctx;
   if (!settings.visionFallback) return status('error', 'No unanswered question found on this page');
-  const shot = await screenshot(windowId, 'Screenshot of the page:');
+  const shot = await screenshot(ctx.windowId, 'Screenshot of the page:');
   if (!shot) return status('error', 'No unanswered question found on this page');
   status('working');
   const q: Question = {

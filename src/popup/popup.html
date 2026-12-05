@@ -34,6 +34,10 @@
       <span><kbd id="key-answer-form">-</kbd> <button data-mode="form">Run</button></span>
     </div>
     <div class="row">
+      <label>Anything on screen <small>General mode: drag, match, sort, custom widgets</small></label>
+      <span><kbd id="key-answer-agent">-</kbd> <button data-mode="agent">Run</button></span>
+    </div>
+    <div class="row">
       <label for="model">Model</label>
       <select id="model"></select>
     </div>
@@ -56,6 +60,14 @@
     <div class="row">
       <label for="visionFallback">Screenshot fallback <small>When no form fields are found</small></label>
       <input type="checkbox" id="visionFallback" />
+    </div>
+    <div class="row">
+      <label for="agent">General mode as fallback <small>When no ordinary question is found, or a fill fails</small></label>
+      <input type="checkbox" id="agent" />
+    </div>
+    <div class="row">
+      <label for="trustedInput">Real input when needed <small>For pages that ignore scripted input; Chrome shows a debugging bar meanwhile</small></label>
+      <input type="checkbox" id="trustedInput" />
     </div>
     <div class="row">
       <label for="autoSocrative">Auto-answer on Socrative <small>Selects the answer as each question appears</small></label>

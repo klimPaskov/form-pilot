@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: ordering (jQuery UI)</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <script src="/node_modules/jquery/dist/jquery.min.js"></script>
+    <script src="/node_modules/jquery-ui-dist/jquery-ui.min.js"></script>
+    <style>
+      ul.list li { cursor: move; }
+    </style>
+  </head>
+  <body>
+    <h1>Numbers</h1>
+    <p>Arrange the numbers from smallest (top) to largest (bottom).</p>
+    <ul class="list" id="list">
+      <li>30</li>
+      <li>10</li>
+      <li>40</li>
+      <li>20</li>
+    </ul>
+    <script>
+      const check = () => lab.solved($('#list li').map((i, li) => li.textContent.trim()).get().join() === '10,20,30,40');
+      $('#list').sortable({ update: check, stop: check });
+    </script>
+  </body>
+</html>

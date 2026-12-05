@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: ordering (SortableJS)</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <script src="/node_modules/sortablejs/Sortable.min.js"></script>
+    <style>
+      ul.list li { cursor: grab; }
+    </style>
+  </head>
+  <body>
+    <h1>Solar system</h1>
+    <p>Put the planets in order of their distance from the Sun, closest at the top.</p>
+    <ul class="list" id="list">
+      <li>Earth</li>
+      <li>Mars</li>
+      <li>Mercury</li>
+      <li>Venus</li>
+    </ul>
+    <script>
+      const list = document.getElementById('list');
+      const check = () => lab.solved([...list.children].map((li) => li.textContent.trim()).join() === 'Mercury,Venus,Earth,Mars');
+      Sortable.create(list, { animation: 0, onSort: check, onEnd: check });
+    </script>
+  </body>
+</html>

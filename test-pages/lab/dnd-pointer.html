@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: sorting into bins (pointer capture)</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .bin { position: absolute; top: 330px; width: 300px; height: 200px; border: 2px solid #444; border-radius: 10px; padding: 8px; box-sizing: border-box; }
+      #birds { left: 60px; }
+      #mammals { left: 460px; }
+      .chip { cursor: grab; touch-action: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Animal classes</h1>
+    <p>Sort the animals: move every animal into the box for its class.</p>
+    <div class="row" id="pool">
+      <div class="chip" data-bin="birds">Eagle</div>
+      <div class="chip" data-bin="mammals">Whale</div>
+      <div class="chip" data-bin="birds">Sparrow</div>
+      <div class="chip" data-bin="mammals">Dolphin</div>
+    </div>
+    <div class="bin" id="birds"><b>Birds</b></div>
+    <div class="bin" id="mammals"><b>Mammals</b></div>
+    <script>
+      // A hand-rolled pointer drag, as many exercise sites have: it captures the pointer, which
+      // only works for genuine pointer input, and decides the drop from the pointer position.
+      const chips = [...document.querySelectorAll('.chip')];
+      for (const chip of chips) {
+        let start = null;
+        chip.addEventListener('pointerdown', (e) => {
+          chip.setPointerCapture(e.pointerId);
+          start = { x: e.clientX, y: e.clientY };
+        });
+        chip.addEventListener('pointermove', (e) => {
+          if (start) chip.style.transform = `translate(${e.clientX - start.x}px, ${e.clientY - start.y}px)`;
+        });
+        chip.addEventListener('pointerup', (e) => {
+          if (!start) return;
+          start = null;
+          chip.style.transform = '';
+          chip.style.visibility = 'hidden';
+          const bin = document.elementFromPoint(e.clientX, e.clientY)?.closest('.bin');
+          chip.style.visibility = '';
+          if (bin) bin.append(chip);
+          lab.solved(chips.every((c) => c.parentElement.id === c.dataset.bin));
+        });
+      }
+    </script>
+  </body>
+</html>

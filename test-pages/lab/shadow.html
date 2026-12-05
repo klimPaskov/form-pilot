@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: web components (shadow DOM)</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Science check</h1>
+    <choice-card></choice-card>
+    <p>2. What is the chemical symbol for gold?</p>
+    <text-card></text-card>
+    <script>
+      const state = { planet: '', gold: '' };
+      const check = () => lab.solved(state.planet === 'mars' && /^au$/i.test(state.gold.trim()), JSON.stringify(state));
+      customElements.define(
+        'choice-card',
+        class extends HTMLElement {
+          connectedCallback() {
+            const root = this.attachShadow({ mode: 'open' });
+            root.innerHTML = `<fieldset><legend>1. Which planet is known as the Red Planet?</legend>
+              <label><input type="radio" name="p" value="venus"> Venus</label>
+              <label><input type="radio" name="p" value="mars"> Mars</label>
+              <label><input type="radio" name="p" value="jupiter"> Jupiter</label></fieldset>`;
+            root.addEventListener('change', (e) => {
+              state.planet = e.target.value;
+              check();
+            });
+          }
+        },
+      );
+      customElements.define(
+        'text-card',
+        class extends HTMLElement {
+          connectedCallback() {
+            const root = this.attachShadow({ mode: 'open' });
+            root.innerHTML = `<input type="text" aria-label="Answer">`;
+            root.addEventListener('input', (e) => {
+              state.gold = e.target.value;
+              check();
+            });
+          }
+        },
+      );
+    </script>
+  </body>
+</html>

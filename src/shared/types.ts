@@ -31,6 +31,8 @@ export interface Question {
   blanks?: number;
   /** Hint for short answers, e.g. "number". */
   inputHint?: string;
+  /** Visible page text, sent when the question text found next to the control is too thin to stand alone. */
+  context?: string;
   images?: QImage[];
   /** The question contains a canvas/SVG/inaccessible figure, so a screenshot crop is needed. */
   needsShot?: boolean;
@@ -79,4 +81,10 @@ export interface Settings {
   touchButton: boolean;
   /** Select the answer automatically whenever Socrative shows a new question. */
   autoSocrative: boolean;
+  /** General mode: take over when the structured detectors find nothing or a fill does not take. */
+  agent: boolean;
+  /** Real browser input (chrome.debugger) when a page ignores script-made events. */
+  trustedInput: 'auto' | 'off';
+  /** Alternative API endpoint (a proxy, or the mock used by the automated tests). Empty = Anthropic. */
+  baseUrl: string;
 }

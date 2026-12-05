@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: input driven by key events</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Chemistry</h1>
+    <!-- The field keeps its own state, built only from keydown events; any value written to the
+         element another way is thrown away on the next input event. -->
+    <label for="a">What is the chemical formula of table salt?</label>
+    <input id="a" type="text" autocomplete="off" />
+    <script>
+      const input = document.getElementById('a');
+      let state = '';
+      input.addEventListener('keydown', (e) => {
+        if (e.key.length === 1) state += e.key;
+        else if (e.key === 'Backspace') state = state.slice(0, -1);
+      });
+      input.addEventListener('input', (e) => {
+        if (e.inputType && e.inputType.startsWith('delete') && !input.value) state = '';
+        input.value = state;
+        lab.solved(/^nacl$/i.test(state.trim()), state);
+      });
+    </script>
+  </body>
+</html>

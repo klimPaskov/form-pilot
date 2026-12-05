@@ -38,6 +38,7 @@ export function userText(q: Question, explain: boolean): string {
   parts.push(`Question: ${q.prompt}`);
   if (q.rows?.length) parts.push(`Rows:\n${list(q.rows)}`);
   if (q.options?.length) parts.push(`Options:\n${list(q.options)}`);
+  if (q.context) parts.push(`Everything else visible on the page, in reading order (the question may be stated here if the line above is only a field label):\n${q.context}`);
   if (explain) parts.push('Also give a one- or two-sentence explanation in "explanation".');
   return parts.join('\n');
 }

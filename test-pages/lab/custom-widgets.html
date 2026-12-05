@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: custom dropdown and chip selection</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+    <style>
+      .dd { position: relative; width: 220px; }
+      .trigger { border: 1px solid #555; border-radius: 6px; padding: 8px 12px; cursor: pointer; background: #fff; }
+      .panel { display: none; position: absolute; left: 0; right: 0; border: 1px solid #555; background: #fff; z-index: 2; }
+      .dd.open .panel { display: block; }
+      .opt { padding: 7px 12px; cursor: pointer; }
+      .opt:hover { background: #eef; }
+      .pick { cursor: pointer; }
+      .pick.on { background: #1a73e8; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1>Mixed quiz</h1>
+    <!-- No native controls and no ARIA: plain divs with click handlers; state lives in classes. -->
+    <p>1. Which is the largest ocean on Earth?</p>
+    <div class="dd" id="dd">
+      <div class="trigger" id="trigger">Choose…</div>
+      <div class="panel">
+        <div class="opt">Atlantic</div>
+        <div class="opt">Indian</div>
+        <div class="opt">Pacific</div>
+        <div class="opt">Arctic</div>
+      </div>
+    </div>
+    <p>2. Select all the prime numbers.</p>
+    <div class="row" id="chips">
+      <div class="chip pick">2</div>
+      <div class="chip pick">9</div>
+      <div class="chip pick">11</div>
+      <div class="chip pick">15</div>
+      <div class="chip pick">17</div>
+    </div>
+    <script>
+      const dd = document.getElementById('dd');
+      const trigger = document.getElementById('trigger');
+      const check = () => {
+        const on = [...document.querySelectorAll('.pick.on')].map((c) => c.textContent).join();
+        lab.solved(trigger.textContent === 'Pacific' && on === '2,11,17', `${trigger.textContent}|${on}`);
+      };
+      trigger.addEventListener('click', () => dd.classList.toggle('open'));
+      for (const opt of document.querySelectorAll('.opt')) {
+        opt.addEventListener('click', () => {
+          trigger.textContent = opt.textContent;
+          dd.classList.remove('open');
+          check();
+        });
+      }
+      for (const chip of document.querySelectorAll('.pick')) {
+        chip.addEventListener('click', () => {
+          chip.classList.toggle('on');
+          check();
+        });
+      }
+    </script>
+  </body>
+</html>

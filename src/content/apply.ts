@@ -50,7 +50,7 @@ export async function applyAnswer(d: Detected, a: Answer): Promise<ApplyResult> 
       }
       // Where the widget exposes its state, confirm the page actually accepted the selection. Some
       // pages update that state a moment after the click, so allow it a little time.
-      const stateful = (el: HTMLElement): boolean => el.tagName === 'INPUT' || el.hasAttribute('aria-checked');
+      const stateful = (el: HTMLElement): boolean => el.tagName === 'INPUT' || ['aria-checked', 'aria-pressed', 'aria-selected'].some((a) => el.hasAttribute(a));
       const pending = (): boolean => [...want].some((id) => stateful(t.els[id - 1]) && !isChecked(t.els[id - 1]));
       for (let i = 0; i < 20 && pending(); i++) await wait(80);
       if (pending()) return fail('The page did not accept the selection');
@@ -82,7 +82,9 @@ export async function applyAnswer(d: Detected, a: Answer): Promise<ApplyResult> 
     case 'text': {
       const texts = (a.texts ?? []).map((s) => s.trim());
       if (!texts.some(Boolean)) return fail('The answer was empty');
-      t.els.forEach((el, i) => texts[i] && setText(el, texts[i]));
+      let kept = 0;
+      for (let i = 0; i < t.els.length; i++) if (texts[i] && (await setText(t.els[i], texts[i]))) kept++;
+      if (!kept) return fail('The field did not accept the text');
       message = texts.slice(0, t.els.length).join(' | ');
       break;
     }
