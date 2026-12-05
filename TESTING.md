@@ -6,9 +6,11 @@
   with "Your credit balance is too low". Form Pilot now says so in plain words ("Your Anthropic
   account is out of credit"), but nothing will work until credit is added at
   [console.anthropic.com](https://console.anthropic.com/) (Plans & Billing).
-- Desktop: replace the extension folder with the new `form-pilot.zip`, reload it in
-  `chrome://extensions`, and check `chrome://extensions/shortcuts` shows **Alt+Shift+Q** for
-  "General mode" (set it there if it is empty).
+- Desktop: replace the extension folder with the new `form-pilot.zip` and reload it in
+  `chrome://extensions`. The popup should list all four shortcuts (Alt+Q, Alt+W, Alt+Shift+F,
+  Alt+Shift+Q) with none in red. The whole-form shortcut moved from Alt+Shift+W to Alt+Shift+F,
+  because Chrome refuses Alt+Shift+W as a default. If you had set a key for it yourself, check
+  which one the popup shows.
 - Android: install the new `form-pilot-helper.apk` over the old one. Settings and key are kept. If the
   accessibility switch turned itself off, turn it on again from the app's button.
 
@@ -16,7 +18,7 @@
 
 Desktop (Chrome):
 
-1. [ ] Google Form, ordinary questions: Alt+Q on one question, Alt+W on a whole page, Alt+Shift+W on a
+1. [ ] Google Form, ordinary questions: Alt+Q on one question, Alt+W on a whole page, Alt+Shift+F on a
    multi-page form. Same as before; nothing is submitted.
 2. [ ] krillion.io daily dive: Alt+Q fills an answer to the prompt in the box. (DIVE is never pressed.)
 3. [ ] A drag-and-drop or matching exercise (Wordwall, LearningApps, Quizlet Match, an H5P "drag the

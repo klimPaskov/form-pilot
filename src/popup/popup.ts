@@ -36,10 +36,17 @@ async function init(): Promise<void> {
   $('keyNote').textContent = BAKED_KEY ? 'Leave empty to use the built-in key' : 'Stored only in this browser';
   key.addEventListener('change', () => void saveSettings({ apiKey: key.value.trim() }));
 
+  // Chrome leaves a shortcut empty when its key is taken by another extension, or when it refuses
+  // the key; point that out, since the shortcuts are the main way to use the extension.
+  let missing = false;
   for (const c of await chrome.commands.getAll()) {
     const el = document.getElementById('key-' + c.name);
-    if (el) el.textContent = c.shortcut || 'not set';
+    if (!el) continue;
+    el.textContent = c.shortcut || 'not set';
+    el.classList.toggle('missing', !c.shortcut);
+    missing ||= !c.shortcut;
   }
+  if (missing) $('change').textContent = 'Set up';
   // Chrome only lets shortcuts be changed on its own page.
   $('change').addEventListener('click', () => void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   for (const button of document.querySelectorAll<HTMLElement>('button[data-mode]')) {

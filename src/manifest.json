@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Form Pilot",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Answers the current form or quiz question with Claude, one question per shortcut press.",
   "permissions": [
     "scripting",
@@ -34,7 +34,7 @@
     },
     "answer-form": {
       "suggested_key": {
-        "default": "Alt+Shift+W"
+        "default": "Alt+Shift+F"
       },
       "description": "Answer every page of the form (never submits)"
     },

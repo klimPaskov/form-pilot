@@ -43,7 +43,7 @@ Form Pilot card in `chrome://extensions`.
 | --- | --- |
 | **Alt+Q** | Answers one question: the one your cursor is in, otherwise the first unanswered one on screen. Falls back to the general mode when there is no ordinary question. |
 | **Alt+W** | Answers every unanswered question on the page |
-| **Alt+Shift+W** | Answers every page of a multi-page form, pressing Next between pages; stops on the last page |
+| **Alt+Shift+F** | Answers every page of a multi-page form, pressing Next between pages; stops on the last page |
 | **Alt+Shift+Q** | General mode directly: works on whatever exercise is on screen |
 
 - Questions that already have an answer are left alone. Clear an answer to have it redone.
@@ -52,8 +52,9 @@ Form Pilot card in `chrome://extensions`.
   the popup). "Submit Answer" is still yours to press.
 - A small dot in the bottom-right corner shows progress: grey while working, green when done, amber
   for low confidence or "could not confirm everything", red with a short message on a problem.
-- Change the keys at `chrome://extensions/shortcuts`. After an update, new shortcuts may need to be
-  set there once.
+- All four shortcuts are set when the extension is installed or updated. Chrome leaves one empty if
+  another extension already uses its key; the popup then shows it in red as "not set", and **Set up**
+  opens `chrome://extensions/shortcuts`, where any key can be changed.
 
 **Real input.** Some pages ignore input that a script produces and only react to real mouse and
 keyboard events. When an action has no effect, the general mode repeats it as real input through
