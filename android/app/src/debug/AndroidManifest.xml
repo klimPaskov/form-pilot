@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only: the automated tests point the app at a mock API on the development machine. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

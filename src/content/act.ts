@@ -142,8 +142,10 @@ async function clickPoint(p: Point): Promise<ActResult> {
   if (isForbidden(target)) return refuse(REFUSED);
   arm();
   pressSequence(target, p);
-  const changed = await reacted(400);
-  return { ok: true, changed, unverifiable: !changed, method: 'pointer', detail: '' };
+  if (await reacted(400)) return { ok: true, changed: true, method: 'pointer', detail: '' };
+  // Inside a drawing nothing can be checked; anywhere else, an ignored click is worth retrying with real input.
+  if (target.closest('canvas,svg')) return { ok: true, changed: false, unverifiable: true, method: 'pointer', detail: '' };
+  return { ok: true, changed: false, method: 'pointer', detail: 'the page did not react', trusted: trusted('click', p) };
 }
 
 // ---- typing -----------------------------------------------------------------------------------------------

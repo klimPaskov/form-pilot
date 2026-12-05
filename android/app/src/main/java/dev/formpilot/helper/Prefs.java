@@ -45,6 +45,16 @@ final class Prefs {
         sp.registerOnSharedPreferenceChangeListener(listener);
     }
 
+    /** General mode: take over when no ordinary question is found, or a fill does not take. */
+    boolean agent() {
+        return sp.getBoolean("agent", true);
+    }
+
+    /** Alternative API endpoint, set only by the automated tests of debug builds. */
+    String baseUrl() {
+        return sp.getString("baseUrl", "");
+    }
+
     void set(String key, boolean value) {
         sp.edit().putBoolean(key, value).apply();
     }

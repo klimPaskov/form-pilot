@@ -13,7 +13,7 @@ export function parseOutline(text) {
   const out = [];
   for (const line of text.split('\n')) {
     const m = line.match(/^\s*\[(\d+)\] (\S+) "(.*?)"(?: = "(.*)")? @(-?\d+),(-?\d+)(?: size (\d+)x(\d+))?(?: \((.*)\))?$/);
-    if (m) out.push({ ref: +m[1], role: m[2], name: m[3], value: m[4], x: +m[5], y: +m[6], flags: m[9] ?? '' });
+    if (m) out.push({ ref: +m[1], role: m[2], name: m[3], value: m[4], x: +m[5], y: +m[6], w: +(m[7] ?? 0), h: +(m[8] ?? 0), flags: m[9] ?? '' });
   }
   return out;
 }
@@ -24,7 +24,11 @@ const done = (note = 'nothing left to do') => ({ status: 'done', note, confidenc
 
 function finder(els) {
   return (name, role) => {
-    const hit = els.find((e) => e.name === name && (!role || e.role === role)) ?? els.find((e) => e.name.startsWith(name) && (!role || e.role === role));
+    const hit =
+      els.find((e) => e.name === name && (!role || e.role === role)) ??
+      els.find((e) => e.name.startsWith(name) && (!role || e.role === role)) ??
+      els.find((e) => e.name === name) ??
+      els.find((e) => e.name.startsWith(name));
     if (!hit) throw new Error(`mock: no element named "${name}"${role ? ` (${role})` : ''} in outline`);
     return hit;
   };
@@ -47,8 +51,16 @@ const AGENT = [
   [/drag and drop matching \(native\)/, ({ find }) => plan([['Paris', 'France'], ['Tokyo', 'Japan'], ['Cairo', 'Egypt'], ['Lima', 'Peru']].map(([c, z]) => A({ do: 'drag', ref: find(c).ref, to: find(z, 'dropzone').ref })))],
   [
     /sorting into bins/,
-    ({ find, history }) =>
-      history ? done() : plan([['Eagle', 210], ['Sparrow', 210], ['Whale', 610], ['Dolphin', 610]].map(([n, x]) => A({ do: 'drag', ref: find(n).ref, x2: x, y2: 450 }))),
+    ({ els, find, history }) =>
+      history
+        ? done()
+        : plan(
+            [['Eagle', 'Birds', 210], ['Sparrow', 'Birds', 210], ['Whale', 'Mammals', 610], ['Dolphin', 'Mammals', 610]].map(([n, bin, x]) => {
+              // In the browser the boxes are plain text (no ref): aim at where they are. On Android every text has a ref.
+              const box = els.find((e) => e.name === bin);
+              return A({ do: 'drag', ref: find(n).ref, ...(box ? { x2: box.x, y2: box.y + 30 } : { x2: x, y2: 450 }) });
+            }),
+          ),
   ],
   [/ordering \(SortableJS\)/, ({ els }) => sortStep(els, ['Mercury', 'Venus', 'Earth', 'Mars'])],
   [/ordering \(jQuery UI\)/, ({ els }) => sortStep(els, ['10', '20', '30', '40'])],
@@ -76,7 +88,7 @@ const AGENT = [
     ({ els, history }) => {
       if (history) return done('clicked the triangle');
       const canvas = els.find((e) => e.role === 'canvas');
-      return plan([A({ x: canvas.x + 200, y: canvas.y })], false);
+      return plan([A({ x: canvas.x + (canvas.w || 600) / 3, y: canvas.y })], false);
     },
   ],
   [/options that ignore scripted clicks/, ({ find }) => plan([A({ ref: find('Jupiter').ref })])],
@@ -84,6 +96,7 @@ const AGENT = [
     /changes as it is answered/,
     ({ els, find }) => {
       const field = els.find((e) => e.role === 'textbox');
+      if (field && /Nairobi/i.test(field.value ?? '')) return done();
       return field ? plan([A({ do: 'type', ref: field.ref, text: 'Nairobi' })]) : plan([A({ ref: find('Africa').ref })], false);
     },
   ],
@@ -153,6 +166,8 @@ function bridged(dir, body, system, text, parts) {
   if (fs.existsSync(answer)) return JSON.parse(fs.readFileSync(answer, 'utf8'));
   fs.mkdirSync(dir, { recursive: true });
   const schema = JSON.stringify(body.output_config?.format?.schema ?? {}, null, 1);
+  // The lab titles and file names describe how each page is built; a planner must not be told.
+  text = text.replace(/^((?:Web page|Phone screen): ).*$/m, '$1Exercise');
   fs.writeFileSync(path.join(dir, `${key}.txt`), `=== SYSTEM PROMPT ===
 ${system}
 

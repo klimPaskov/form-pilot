@@ -42,7 +42,7 @@ public class PilotService extends AccessibilityService {
     private static final int MAX_PER_RUN = 40;
     private static final int MAX_PAGES = 30;
     /** Modes: one question (tap), every question on the page (hold), every page of the form (long hold). */
-    private static final int ONE = 0, PAGE = 1, FORM = 2;
+    private static final int ONE = 0, PAGE = 1, FORM = 2, GENERAL = 3;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -57,6 +57,8 @@ public class PilotService extends AccessibilityService {
     private final java.util.Map<String, Integer> autoTries = new java.util.concurrent.ConcurrentHashMap<>();
     private final Runnable autoCheck = () -> worker.execute(this::autoAnswer);
     private volatile boolean cancel;
+    /** The current run was started by an automatic mode, not by the user. */
+    private volatile boolean auto;
     private Prefs settings;
     /** Held in a field: the preferences keep only a weak reference to their listeners. */
     private android.content.SharedPreferences.OnSharedPreferenceChangeListener settingsListener;
@@ -77,8 +79,13 @@ public class PilotService extends AccessibilityService {
                     // Written to the app's private files (some phones suppress app logs):
                     // adb shell run-as dev.formpilot.helper cat files/dump.txt
                     // -a ...DUMP writes what the reader sees; --es do tap|hold also runs the helper first.
+                    // Test settings: --es baseUrl <mock endpoint> --es apiKey <dummy key>
+                    for (String key : new String[] {"baseUrl", "apiKey"}) {
+                        if (intent.hasExtra(key)) new Prefs(PilotService.this).set(key, intent.getStringExtra(key));
+                    }
                     String act = intent.getStringExtra("do");
-                    if (act != null) activate("form".equals(act) ? FORM : "hold".equals(act) ? PAGE : ONE);
+                    if (act != null) activate("form".equals(act) ? FORM : "hold".equals(act) ? PAGE : "agent".equals(act) ? GENERAL : ONE);
+                    else if (intent.hasExtra("baseUrl") || intent.hasExtra("apiKey")) note("dump.txt", "settings updated", false);
                     else note("dump.txt", describeScreen(), false);
                 }
             };
@@ -232,8 +239,9 @@ public class PilotService extends AccessibilityService {
         show(GREY, null);
         worker.execute(() -> {
             try {
-                Claude claude = new Claude(prefs.apiKey(), prefs.model(), prefs.effort());
+                Claude claude = claude(prefs);
                 if (mode == FORM) runForm(claude);
+                else if (mode == GENERAL) general(claude, null);
                 else run(claude, mode == PAGE, true);
             } catch (Throwable t) {
                 Log.e(TAG, "run failed", t);
@@ -282,11 +290,13 @@ public class PilotService extends AccessibilityService {
         cancel = false;
         show(GREY, null);
         try {
-            run(new Claude(prefs.apiKey(), prefs.model(), prefs.effort()), !socrative, true);
+            auto = true;
+            run(claude(prefs), !socrative, true);
         } catch (Throwable t) {
             note("log.txt", "AUTO ERROR " + Log.getStackTraceString(t), true);
             show(RED, "Form Pilot error: " + t.getMessage());
         } finally {
+            auto = false;
             busy = false;
             note("log.txt", "DONE (auto)", true);
         }
@@ -339,6 +349,7 @@ public class PilotService extends AccessibilityService {
     private int[] run(Claude claude, boolean wholePage, boolean summarize) {
         int filled = 0, failed = 0;
         String lastMessage = null;
+        String escalate = null;
         boolean low = false;
         for (int n = 0; n < (wholePage ? MAX_PER_RUN : 1) && !cancel; n++) {
             Question q = nextQuestion(wholePage);
@@ -364,6 +375,7 @@ public class PilotService extends AccessibilityService {
                 } else {
                     failed++;
                     lastMessage = "Could not fill in the answer";
+                    if (!wholePage) escalate = "the answer to \"" + q.prompt + "\" is: " + (a.text.isEmpty() ? chosen(q, a) : a.text) + ". Entering it the simple way failed.";
                 }
             } catch (Claude.Failure f) {
                 failed++;
@@ -376,10 +388,123 @@ public class PilotService extends AccessibilityService {
             }
         }
         if (!summarize) return new int[] {filled, failed, 0};
+        boolean handOver = !auto && !cancel && new Prefs(this).agent();
+        if (handOver && (escalate != null || (filled == 0 && failed == 0))) {
+            // Nothing the structured reader recognises, or its fill did not take: general mode.
+            general(claude, escalate);
+            return new int[] {filled, failed, 0};
+        }
         if (filled == 0 && failed == 0) show(RED, "No unanswered question found on screen");
         else if (wholePage) show(failed > 0 ? AMBER : GREEN, "Filled " + filled + (failed > 0 ? ", " + failed + " not filled" : "") + ". Review, then submit yourself.");
         else show(failed > 0 ? RED : low ? AMBER : GREEN, lastMessage);
         return new int[] {filled, failed, 0};
+    }
+
+    private static String chosen(Question q, Claude.Answer a) {
+        StringBuilder sb = new StringBuilder();
+        for (int id : a.choices) if (id >= 1 && id <= q.options.size()) sb.append(sb.length() > 0 ? "; " : "").append(q.options.get(id - 1));
+        return sb.toString();
+    }
+
+    private Claude claude(Prefs prefs) {
+        boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        return new Claude(prefs.apiKey(), prefs.model(), prefs.effort(), debug ? prefs.baseUrl() : null);
+    }
+
+    /** General mode (see Agent): works on whatever is on screen, and reports what it did. */
+    private void general(Claude claude, String hint) {
+        try {
+            Agent.Report r = new Agent(this, claude).run(hint, true, () -> cancel);
+            note("log.txt", "AGENT done=" + r.done + " blocked=" + r.blocked + " acted=" + r.acted + " failed=" + r.failed + " steps=" + r.steps + "\n" + r.log, true);
+            show(r.blocked || r.empty ? RED : r.done && !"low".equals(r.confidence) && !cancel ? GREEN : AMBER, r.summary(cancel));
+        } catch (Claude.Failure f) {
+            note("log.txt", "AGENT FAIL " + f.getMessage(), true);
+            show(RED, f.getMessage());
+        }
+    }
+
+    // ---- services for the general mode ------------------------------------------------------------
+
+    /** Sends a gesture and waits for it to finish. */
+    boolean dispatch(android.accessibilityservice.GestureDescription gesture) {
+        final CountDownLatch done = new CountDownLatch(1);
+        final boolean[] ok = {false};
+        boolean sent = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override
+            public void onCompleted(android.accessibilityservice.GestureDescription g) {
+                ok[0] = true;
+                done.countDown();
+            }
+
+            @Override
+            public void onCancelled(android.accessibilityservice.GestureDescription g) {
+                done.countDown();
+            }
+        }, main);
+        if (!sent) return false;
+        try {
+            done.await(4, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        return ok[0];
+    }
+
+    /** The real size of the screen, system bars included (gesture and screenshot coordinates). */
+    int[] screenSize() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Rect b = windows.getCurrentWindowMetrics().getBounds();
+            return new int[] {b.width(), b.height()};
+        }
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        windows.getDefaultDisplay().getRealMetrics(m);
+        return new int[] {m.widthPixels, m.heightPixels};
+    }
+
+    String screenTitle() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return "";
+        String address = address(root);
+        return address.isEmpty() ? String.valueOf(root.getPackageName()) : address;
+    }
+
+    /** Hides the floating dot while a screenshot is taken. */
+    void dotVisible(final boolean visible) {
+        main.post(() -> {
+            if (button != null) button.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        });
+    }
+
+    /** A full screenshot (Android 11+), or null. */
+    Bitmap captureBitmap() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        final Bitmap[] out = new Bitmap[1];
+        final CountDownLatch done = new CountDownLatch(1);
+        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override
+            public void onSuccess(ScreenshotResult result) {
+                try {
+                    Bitmap hw = Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(), result.getColorSpace());
+                    out[0] = hw.copy(Bitmap.Config.ARGB_8888, true);
+                    result.getHardwareBuffer().close();
+                } catch (Throwable t) {
+                    Log.w(TAG, "screenshot failed", t);
+                } finally {
+                    done.countDown();
+                }
+            }
+
+            @Override
+            public void onFailure(int errorCode) {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(4, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        return out[0];
     }
 
     /** The first unanswered question on screen; in whole-page mode, anywhere on the page. */
@@ -519,7 +644,7 @@ public class PilotService extends AccessibilityService {
      * then the text is set directly; if the page ignores that, it is pasted instead. Either way the
      * result is read back, so a field that did not take the text is reported as not filled.
      */
-    private boolean setText(AccessibilityNodeInfo node, String text) {
+    boolean setText(AccessibilityNodeInfo node, String text) {
         SoftKeyboardController keyboard = getSoftKeyboardController();
         keyboard.setShowMode(SHOW_MODE_HIDDEN);
         try {
@@ -566,7 +691,7 @@ public class PilotService extends AccessibilityService {
         return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 
-    private static void pause(long ms) {
+    static void pause(long ms) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException ignored) {

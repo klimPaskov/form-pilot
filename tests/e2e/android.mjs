@@ -1,0 +1,137 @@
+// End-to-end tests of the Android helper on an emulator, against the same lab pages and the same
+// scripted planner as the browser tests.
+//
+//   node tests/e2e/android.mjs                  all cases
+//   node tests/e2e/android.mjs --only touch     a subset
+//   node tests/e2e/android.mjs --bridge         a model outside the API plays the planner (.dev/bridge-android)
+//
+// Needs a running emulator (never a physical phone: only serials starting with "emulator-" are used)
+// with Chrome, and the debug build of the helper (cd android && gradle assembleDebug).
+// The helper is driven through its debug-only broadcast hook; the page's own verdict is read back
+// through Chrome's remote debugging port.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import puppeteer from 'puppeteer';
+import { startMock } from './mock-claude.mjs';
+
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
+const bridge = process.argv.includes('--bridge') ? path.join(process.cwd(), '.dev', 'bridge-android') : null;
+const root = process.cwd();
+const PAGES = 47174;
+const MOCK = 47175;
+const DEVTOOLS = 47176;
+const PKG = 'dev.formpilot.helper';
+const HOST = '10.0.2.2'; // the development machine, as seen from the emulator
+
+// `do`: tap = one question, hold = whole page, agent = general mode directly.
+const CASES = [
+  { page: 'far-question', do: 'tap' },
+  { page: 'shadow', do: 'hold' },
+  { page: 'editor', do: 'tap' },
+  { page: 'trusted', do: 'tap' },
+  { page: 'dnd-native', do: 'tap' },
+  { page: 'dnd-pointer', do: 'agent' },
+  { page: 'sortable', do: 'agent' },
+  { page: 'match-click', do: 'tap' },
+  { page: 'custom-widgets', do: 'agent' },
+  { page: 'canvas', do: 'agent' },
+  { page: 'multistep', do: 'agent' },
+  { page: 'touch', do: 'agent' },
+  { page: 'guard', do: 'agent' },
+  { page: 'connect', do: 'agent', bridgeOnly: true }, // its dots have no text: only a planner that can see can do it
+].filter((c) => (!only || only.includes(c.page)) && (bridge || !c.bridgeOnly));
+
+const serial = execFileSync('adb', ['devices']).toString().split('\n').map((l) => l.split('\t')[0]).find((s) => s.startsWith('emulator-'));
+if (!serial) {
+  console.error('No emulator is running.');
+  process.exit(2);
+}
+const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { env: { ...process.env, MSYS_NO_PATHCONV: '1' } }).toString();
+const shell = (cmd) => adb('shell', cmd);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hook = (extras) => shell(`am broadcast -a ${PKG}.DUMP -p ${PKG} ${extras}`);
+const readLog = () => {
+  try {
+    return shell(`run-as ${PKG} cat files/log.txt 2>/dev/null`);
+  } catch {
+    return '';
+  }
+};
+
+function serveStatic(port) {
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+  const server = http.createServer((req, res) => {
+    const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': types[path.extname(file)] ?? 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(port, '0.0.0.0', () => resolve(server)));
+}
+
+// ---- one-time setup ----------------------------------------------------------------------------------
+for (let i = 0; i < 90 && !shell('getprop sys.boot_completed').includes('1'); i++) await sleep(2000);
+adb('install', '-r', path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'));
+shell(`settings put secure enabled_accessibility_services ${PKG}/${PKG}.PilotService`);
+shell('settings put secure accessibility_enabled 1');
+shell(`echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line`);
+shell('am set-debug-app --persistent com.android.chrome');
+shell('settings put system screen_off_timeout 1800000');
+shell('input keyevent KEYCODE_WAKEUP');
+await sleep(3000);
+hook(`--es baseUrl http://${HOST}:${MOCK} --es apiKey test-key`);
+adb('forward', `tcp:${DEVTOOLS}`, 'localabstract:chrome_devtools_remote');
+
+const pages = await serveStatic(PAGES);
+const mock = await startMock(MOCK, bridge);
+const results = [];
+
+async function verdict(url) {
+  const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${DEVTOOLS}`, defaultViewport: null });
+  try {
+    const page = (await browser.pages()).find((p) => p.url() === url);
+    return page ? await page.evaluate(() => ({ ...document.body.dataset })) : { error: 'page not found in Chrome' };
+  } finally {
+    await browser.disconnect();
+  }
+}
+
+try {
+  for (const c of CASES) {
+    const url = `http://${HOST}:${PAGES}/test-pages/lab/${c.page}.html`;
+    shell(`am start -a android.intent.action.VIEW -d '${url}' com.android.chrome`);
+    await sleep(5000);
+    shell(`run-as ${PKG} rm -f files/log.txt`);
+    const from = mock.log.length;
+    const started = Date.now();
+    hook(`--es do ${c.do}`);
+    let log = '';
+    for (let i = 0; i < 90; i++) {
+      await sleep(1000);
+      log = readLog();
+      if (/^DONE/m.test(log)) break;
+    }
+    await sleep(500);
+    let data;
+    try {
+      data = await verdict(url);
+    } catch (e) {
+      data = { error: String(e.message).slice(0, 100) };
+    }
+    const ok = data.solved === 'true' && data.submitted !== 'true';
+    results.push({ ...c, ok, secs: ((Date.now() - started) / 1000).toFixed(1), data, log, calls: mock.log.length - from });
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.page.padEnd(15)} ${c.do.padEnd(6)} ${String(results.at(-1).secs).padStart(5)}s  ${ok ? '' : JSON.stringify(data)}`);
+    if (!ok || process.env.DEBUG) console.log(log.split('\n').map((l) => `      ${l.slice(0, 260)}`).join('\n'));
+  }
+} finally {
+  pages.close();
+  mock.close();
+}
+fs.mkdirSync('.dev', { recursive: true });
+fs.writeFileSync(`.dev/e2e-android${bridge ? '-bridge' : ''}.json`, JSON.stringify(results, null, 1));
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length} of ${results.length} passed on ${serial}${bridge ? ' (bridged planner)' : ' (scripted planner)'}`);
+process.exit(failed.length ? 1 : 0);

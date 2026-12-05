@@ -76,6 +76,12 @@ public class MainActivity extends Activity {
         content.addView(spinner(Prefs.EFFORTS, prefs.effort(), value -> prefs.set("effort", value)));
         note("Lower effort answers faster; higher thinks longer on hard questions.");
 
+        // ---- General mode ----
+        section("Any exercise");
+        toggle("General mode",
+                "When a tap finds no ordinary question - matching, connecting boxes, drag and drop, ordering, custom controls - Form Pilot looks at the screen and works it with touch gestures. Slower: it checks its own work.",
+                prefs.agent(), on -> prefs.set("agent", on));
+
         // ---- Google Forms ----
         section("Google Forms");
         toggle("Answer the page automatically",

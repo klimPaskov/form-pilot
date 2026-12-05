@@ -63,7 +63,14 @@ final class Claude {
     private final String effort;
 
     Claude(String apiKey, String model, String effort) {
-        this.client = AnthropicOkHttpClient.builder().apiKey(apiKey).build();
+        this(apiKey, model, effort, null);
+    }
+
+    /** `baseUrl`: an alternative API endpoint (the mock used by the automated tests); null for Anthropic. */
+    Claude(String apiKey, String model, String effort, String baseUrl) {
+        AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder().apiKey(apiKey);
+        if (baseUrl != null && !baseUrl.isEmpty()) builder.baseUrl(baseUrl);
+        this.client = builder.build();
         this.model = model;
         this.effort = effort;
     }
@@ -91,6 +98,73 @@ final class Claude {
                 .addUserMessageOfContentBlockParams(content)
                 .build();
 
+        return parse(send(params));
+    }
+
+    /**
+     * General mode: asks for the next actions. `schemaJson` is the reply's JSON schema; the reply
+     * is returned as parsed JSON (see Agent).
+     */
+    JSONObject plan(String system, String schemaJson, String userText, byte[] jpeg) throws Failure {
+        List<ContentBlockParam> content = new ArrayList<>();
+        if (jpeg != null) {
+            content.add(ContentBlockParam.ofText("Screenshot of the screen (element numbers are drawn at their top-left corners):"));
+            content.add(ContentBlockParam.ofImage(Base64ImageSource.builder()
+                    .mediaType(Base64ImageSource.MediaType.IMAGE_JPEG)
+                    .data(Base64.encodeToString(jpeg, Base64.NO_WRAP))
+                    .build()));
+        }
+        content.add(ContentBlockParam.ofText(userText));
+        JsonOutputFormat.Schema.Builder schema = JsonOutputFormat.Schema.builder();
+        try {
+            JSONObject json = new JSONObject(schemaJson);
+            for (java.util.Iterator<String> keys = json.keys(); keys.hasNext(); ) {
+                String key = keys.next();
+                schema.putAdditionalProperty(key, JsonValue.from(plain(json.get(key))));
+            }
+        } catch (org.json.JSONException e) {
+            throw new Failure("Internal error: bad schema", true);
+        }
+        MessageCreateParams params = MessageCreateParams.builder()
+                .model(model)
+                .maxTokens(8000L)
+                .system(system)
+                .outputConfig(OutputConfig.builder()
+                        .effort(OutputConfig.Effort.of(effort))
+                        .format(JsonOutputFormat.builder().schema(schema.build()).build())
+                        .build())
+                .addUserMessageOfContentBlockParams(content)
+                .build();
+        String text = send(params);
+        try {
+            return new JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
+        } catch (Exception e) {
+            throw new Failure("Claude returned an unreadable plan", false);
+        }
+    }
+
+    /** org.json values as plain Java maps and lists. */
+    private static Object plain(Object value) throws org.json.JSONException {
+        if (value instanceof JSONObject) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            JSONObject o = (JSONObject) value;
+            for (java.util.Iterator<String> keys = o.keys(); keys.hasNext(); ) {
+                String key = keys.next();
+                map.put(key, plain(o.get(key)));
+            }
+            return map;
+        }
+        if (value instanceof JSONArray) {
+            List<Object> list = new ArrayList<>();
+            JSONArray a = (JSONArray) value;
+            for (int i = 0; i < a.length(); i++) list.add(plain(a.get(i)));
+            return list;
+        }
+        return value;
+    }
+
+    /** Sends one request and returns the reply text, with errors turned into messages for the user. */
+    private String send(MessageCreateParams params) throws Failure {
         Message message;
         try {
             message = client.messages().create(params);
@@ -105,6 +179,9 @@ final class Claude {
         } catch (AnthropicIoException e) {
             throw new Failure("Network error - could not reach Claude", false);
         } catch (AnthropicServiceException e) {
+            if (String.valueOf(e.getMessage()).toLowerCase().contains("credit balance")) {
+                throw new Failure("Your Anthropic account is out of credit - add credit in the Anthropic Console", true);
+            }
             throw new Failure("Claude API error " + e.statusCode(), false);
         } catch (RuntimeException e) {
             throw new Failure("Unexpected error: " + e.getMessage(), false);
@@ -116,7 +193,7 @@ final class Claude {
 
         StringBuilder text = new StringBuilder();
         for (ContentBlock block : message.content()) block.text().ifPresent(t -> text.append(t.text()));
-        return parse(text.toString());
+        return text.toString();
     }
 
     private static String userText(Question q) {
