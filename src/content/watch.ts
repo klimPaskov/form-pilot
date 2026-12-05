@@ -3,7 +3,32 @@
 // selects the answer; submitting stays with the user. Registered as a content script only while
 // the auto setting is on.
 
-if (window.top === window && !(globalThis as { __formPilotWatch?: boolean }).__formPilotWatch) {
+// krillion.io: when a new prompt opens (its 3-second preview), the background worker plays it with
+// the "play by itself" setting, sending guesses until one lands. Moving on to the next prompt
+// (DESCEND) stays with the user.
+const krillion = /(^|\.)krillion\.io$/.test(location.hostname);
+
+if (krillion && window.top === window && !(globalThis as { __formPilotWatch?: boolean }).__formPilotWatch) {
+  (globalThis as { __formPilotWatch?: boolean }).__formPilotWatch = true;
+  let last = '';
+  let pending = false;
+  // The countdown changes the page several times a second, so this polls rather than waiting for quiet.
+  const check = (attempt = 0): void => {
+    const phase = document.querySelector<HTMLElement>('.ds-root')?.dataset.phase;
+    const prompt = (document.querySelector('.ds-card .prompt')?.textContent ?? '').trim();
+    if (pending || !prompt || prompt === last || (phase !== 'preview' && phase !== 'answering')) return;
+    pending = true;
+    chrome.runtime.sendMessage({ type: 'answer', mode: 'one', auto: true }, (reply) => {
+      pending = false;
+      if (chrome.runtime.lastError) return;
+      if (reply?.started) last = prompt;
+      else if (attempt < 5) setTimeout(() => check(attempt + 1), 700);
+    });
+  };
+  setInterval(check, 250);
+}
+
+if (!krillion && window.top === window && !(globalThis as { __formPilotWatch?: boolean }).__formPilotWatch) {
   (globalThis as { __formPilotWatch?: boolean }).__formPilotWatch = true;
 
   let last = '';

@@ -10,6 +10,7 @@ import { detectAll, detectCurrent, isAnswered, markHandled } from './detect';
 import { inView } from './dom';
 import { click } from './fill';
 import { showStatus } from './indicator';
+import { isKrillion, krSend, krState, krType, type KrOutcome, type KrState } from './krillion';
 import { findNext } from './next';
 import { deepQuery, frameOffset, hideMarks, observe, setFrameOffset, showMarks } from './snapshot';
 import type { Detected } from './types';
@@ -106,6 +107,16 @@ const api = {
     };
   },
   /** Where an embedded frame showing `url` sits in this frame's viewport (asked of the frame around it). */
+  // ---- krillion.io ----
+  krState(): KrState | null {
+    return isKrillion() ? krState() : null;
+  },
+  krType(guess: string): Promise<boolean> {
+    return krType(guess);
+  },
+  krSend(guess: string): Promise<KrOutcome> {
+    return krSend(guess);
+  },
   frameRect(url: string): { x: number; y: number } | null {
     const want = (() => {
       try {

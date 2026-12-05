@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: a krillion-style rarity dive</title>
+    <link rel="stylesheet" href="lab.css" />
+  </head>
+  <body>
+    <!-- krillion.io's markup and flow (served under the krillion.io host name by tests/e2e/krillion.mjs):
+         a 1 s preview, then the answer box. Only some answers are valid; a misspelling is corrected
+         into the box and must be sent again; an accepted answer ends the round. Each round's sent
+         guesses are recorded in body[data-sent-N] so the test can check none was repeated. -->
+    <div class="ds-root" data-phase="intro">
+      <div id="round"></div>
+      <div class="ds-card"><div class="prompt"></div></div>
+      <form id="f" hidden>
+        <input aria-label="Your answer" autocomplete="off" />
+        <div class="ds-reject" style="color: #b00"></div>
+        <div id="answer-correction" role="status"></div>
+        <button type="submit">DIVE</button>
+      </form>
+      <div id="result"></div>
+      <button type="button" id="go">▼ BEGIN DESCENT ▼</button>
+    </div>
+    <script>
+      const PROMPTS = [
+        { text: 'Name a type of tea', valid: { oolong: 'DEEP CUT|85', 'green tea': 'PLANKTON|10' }, fix: { olong: 'Oolong' } },
+        { text: 'Name a cheese', valid: { 'stinking bishop': 'RARE|60', cheddar: 'PLANKTON|10' }, fix: {} },
+      ];
+      const root = document.querySelector('.ds-root');
+      const form = document.getElementById('f');
+      const box = form.querySelector('input');
+      const reject = document.querySelector('.ds-reject');
+      const correction = document.getElementById('answer-correction');
+      let n = -1;
+      const sent = [];
+      document.getElementById('go').addEventListener('click', () => {
+        n++;
+        document.getElementById('go').hidden = true;
+        document.getElementById('result').innerHTML = '';
+        document.getElementById('round').textContent = `PROMPT ${n + 1} OF ${PROMPTS.length}`;
+        document.querySelector('.prompt').textContent = PROMPTS[n].text;
+        box.value = reject.textContent = correction.textContent = '';
+        sent[n] = [];
+        root.dataset.phase = 'preview';
+        setTimeout(() => {
+          root.dataset.phase = 'answering';
+          form.hidden = false;
+        }, 1000);
+      });
+      box.addEventListener('input', () => (reject.textContent = ''));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const v = box.value.trim();
+        const p = PROMPTS[n];
+        sent[n].push(v);
+        document.body.dataset[`sent${n + 1}`] = sent[n].join('|');
+        setTimeout(() => {
+          const key = v.toLowerCase();
+          if (p.fix[key]) {
+            box.value = p.fix[key];
+            correction.textContent = `Did you mean ${p.fix[key]}? Submit again to confirm.`;
+          } else if (p.valid[key]) {
+            const [tier, pts] = p.valid[key].split('|');
+            root.dataset.phase = 'feedback';
+            form.hidden = true;
+            document.getElementById('result').innerHTML = `<div class="ds-chip">“${v.toUpperCase()}”</div><div class="ds-landed"><div class="tname">${tier}</div><div class="tpts">+${pts} PTS</div></div>`;
+            document.body.dataset[`landed${n + 1}`] = v;
+            if (n + 1 < PROMPTS.length) {
+              document.getElementById('go').textContent = 'DESCEND ▼';
+              document.getElementById('go').hidden = false;
+            } else root.dataset.phase = 'done';
+          } else reject.textContent = `"${v}": no echo. try again`;
+        }, 150);
+      });
+    </script>
+  </body>
+</html>

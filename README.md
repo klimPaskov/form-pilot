@@ -50,6 +50,13 @@ Form Pilot card in `chrome://extensions`.
 - Pressing any shortcut during a page, form or general run stops it.
 - On **Socrative**, the answer is selected automatically as each question appears (switch it off in
   the popup). "Submit Answer" is still yours to press.
+- On **krillion.io** (the daily "rarest answer" dive), Form Pilot knows the scoring: the fewer players
+  give an answer, the more it scores, so it aims for valid but uncommon answers, with safe ones last.
+  Alt+Q types its best guess and lists alternatives. With **Play krillion.io by itself** on (popup),
+  it sends guesses on its own as each prompt opens: when a guess is rejected (already said, not
+  valid, misspelt) the next one goes out at once, a spelling fix the game offers is confirmed, and
+  every guess and verdict is remembered so nothing is repeated. Moving to the next prompt (DESCEND)
+  stays with you.
 - A small dot in the bottom-right corner shows progress: grey while working, green when done, amber
   for low confidence or "could not confirm everything", red with a short message on a problem.
 - All four shortcuts are set when the extension is installed or updated. Chrome leaves one empty if
@@ -63,8 +70,8 @@ the browser. It is released right afterwards. Switch it off in the popup ("Real 
 if you prefer.
 
 The popup (extension icon) has the settings: on/off, model, effort, indicator style, explanations,
-web search, screenshot fallback, general mode, real input, Socrative auto mode, and a Run button for
-each mode.
+web search, screenshot fallback, general mode, real input, Socrative auto mode, krillion.io
+autoplay, and a Run button for each mode.
 
 ## Install on Android
 
@@ -105,8 +112,9 @@ time picker's typing mode), then pressing its Set button, which only closes the 
 - General mode: the visible text of the page, a list of the elements that can be used, and a
   screenshot of the screen (the floating dot and the browser's address bar are visible in it on
   Android). Nothing is sent from other tabs or other apps.
-- The extension's page script is injected only when you press a shortcut (or, with auto mode on, on
-  Socrative). The Android helper reads the screen only when you use the dot, or in an auto mode on
+- The extension's page script is injected only when you press a shortcut (or, with an auto setting
+  on, on Socrative or krillion.io). On krillion.io only the prompt and the guesses tried so far are
+  sent. The Android helper reads the screen only when you use the dot, or in an auto mode on
   Socrative or Google Forms.
 - Your API key is stored only on your device.
 

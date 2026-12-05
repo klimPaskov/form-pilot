@@ -162,7 +162,20 @@ function fastPath(text) {
   return { answerable: true, confidence: 'high', choices: option ? [option.id] : [], texts: [hit[1]], pairs: [] };
 }
 
+/** krillion-style guessing: a fixed ranked list, minus what the request says was already tried. */
+const GUESSES = {
+  tea: ['Kuding', 'Olong', 'Oolong', 'Green tea'],
+  cheese: ['Brunost', 'Stinking Bishop', 'Cheddar'],
+};
+function guesses(text) {
+  const prompt = (text.match(/^Prompt: (.*)$/m) ?? [])[1] ?? '';
+  const tried = new Set([...text.matchAll(/^- (.*?) -> /gm)].map((m) => m[1].toLowerCase()));
+  const list = Object.entries(GUESSES).find(([k]) => prompt.toLowerCase().includes(k))?.[1] ?? [];
+  return { guesses: list.filter((g) => !tried.has(g.toLowerCase())) };
+}
+
 export function solve(system, text) {
+  if (/^You play a daily word game/.test(system)) return guesses(text);
   if (!/^You operate/.test(system)) return fastPath(text);
   const title = (text.match(/^(?:Web page|Phone screen): (.*)$/m) ?? [])[1] ?? '';
   const els = parseOutline(text);

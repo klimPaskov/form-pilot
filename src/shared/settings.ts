@@ -22,6 +22,7 @@ export const DEFAULTS: Settings = {
   visionFallback: true,
   touchButton: false,
   autoSocrative: true,
+  autoKrillion: false,
   agent: true,
   trustedInput: 'auto',
   baseUrl: '',

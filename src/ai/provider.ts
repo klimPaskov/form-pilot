@@ -1,6 +1,7 @@
 import type { Plan } from '../shared/agent';
 import type { Answer, Question, Settings } from '../shared/types';
 import type { PlanInput } from './agent-prompt';
+import type { GuessInput } from './guess-prompt';
 
 export interface ImageInput {
   caption: string;
@@ -20,17 +21,24 @@ export interface AskResult {
   plain: boolean;
 }
 
+export interface GuessResult {
+  guesses: string[];
+  plain: boolean;
+}
+
 export interface PlanResult {
   plan: Plan;
   plain: boolean;
 }
 
-/** The AI reasoning backend. Add a provider by implementing these two methods. */
+/** The AI reasoning backend. Add a provider by implementing these methods. */
 export interface Provider {
   /** Answers one structured question (the fast path). */
   answer(q: Question, images: ImageInput[], settings: Settings, opts?: AskOptions): Promise<AskResult>;
   /** Plans the next actions for whatever is on screen (the general mode). */
   plan(input: PlanInput, image: ImageInput | null, settings: Settings, opts?: AskOptions): Promise<PlanResult>;
+  /** Ranked guesses for a rarity game prompt (krillion.io), best expected score first. */
+  guess(input: GuessInput, settings: Settings, opts?: AskOptions): Promise<GuessResult>;
 }
 
 /** An error whose message is safe and useful to show to the user. */

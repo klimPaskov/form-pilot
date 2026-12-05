@@ -12,7 +12,9 @@ import type { Look, PageApi } from '../content/index';
 import type { ActResult, Action, Plan } from '../shared/agent';
 import { loadSettings, saveSettings } from '../shared/settings';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, Settings, StatusState } from '../shared/types';
+import type { Tried } from '../ai/guess-prompt';
 import { agentSummary, runAgent, type AgentReport } from './agent';
+import { playKrillion, type KrIo } from './krillion';
 import { releaseDebugger, trustedInput } from './cdp';
 import { fetchImage, screenshot, viewportShot } from './images';
 import { FatalError, fillForm, fillPage, summary, type PageDriver, type RunReport } from './runner';
@@ -82,10 +84,20 @@ async function syncScript(id: string, on: boolean, matches: string[]): Promise<v
   }
 }
 /** Optional always-on page scripts: the touch button, and auto mode on one-question-at-a-time sites. */
-async function syncPageScripts(): Promise<void> {
+let syncing: Promise<void> = Promise.resolve();
+/** One at a time: an install and a settings change at once would otherwise register stale lists. */
+function syncPageScripts(): Promise<void> {
+  syncing = syncing.then(syncPageScriptsNow, syncPageScriptsNow);
+  return syncing;
+}
+async function syncPageScriptsNow(): Promise<void> {
   const s = await loadSettings();
   await syncScript('touch', s.touchButton, ['<all_urls>']);
-  await syncScript('watch', s.enabled && s.autoSocrative, ['*://*.socrative.com/*']);
+  const watched = [...(s.autoSocrative ? ['*://*.socrative.com/*'] : []), ...(s.autoKrillion ? ['*://krillion.io/*', '*://*.krillion.io/*'] : [])];
+  // Re-registered when the list changes, so turning one site on or off takes effect at once.
+  const now = (await chrome.scripting.getRegisteredContentScripts({ ids: ['watch'] }))[0];
+  if (now && JSON.stringify(now.matches) !== JSON.stringify(watched)) await chrome.scripting.unregisterContentScripts({ ids: ['watch'] });
+  await syncScript('watch', s.enabled && watched.length > 0, watched);
 }
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === 'install' && /Android/i.test(navigator.userAgent)) await saveSettings({ touchButton: true });
@@ -173,8 +185,32 @@ async function run(mode: Mode, givenTab: chrome.tabs.Tab | undefined, quiet: boo
   }
 }
 
+/** krillion.io: guesses for the open prompt, sent one after another when "play by itself" is on. */
+async function krillion(ctx: Ctx): Promise<boolean> {
+  const { settings, tabId, status } = ctx;
+  const top = async <T, A extends unknown[]>(func: (...args: A) => T | Promise<T>, args: A): Promise<T> => (await inFrames<T, A>(tabId, [0], func, args))[0]?.result;
+  const io: KrIo = {
+    state: () => top(() => (globalThis as unknown as G).__formPilot?.krState() ?? null, []),
+    type: (g) => top((x: string) => (globalThis as unknown as G).__formPilot.krType(x), [g]),
+    send: (g) => top((x: string) => (globalThis as unknown as G).__formPilot.krSend(x), [g]),
+    guess: async (prompt, tried, count) => (await withPlain(settings, (plain) => provider.guess({ prompt, tried, count }, settings, { plain }))).guesses,
+    recall: async (key) => ((await chrome.storage.session.get(`kr:${key}`))[`kr:${key}`] as Tried[] | undefined) ?? [],
+    remember: (key, tried) => chrome.storage.session.set({ [`kr:${key}`]: tried }),
+    cancelled: () => cancel,
+    progress: (text) => status('working', text),
+    sleep,
+  };
+  const first = await io.state();
+  if (!first) return false;
+  status('working', 'Thinking of rare answers');
+  const res = await playKrillion(io, settings.autoKrillion);
+  if (res) status(res.state, res.text, true);
+  return !!res;
+}
+
 async function answerOne(ctx: Ctx): Promise<void> {
   const { settings, tabId, status } = ctx;
+  if (await krillion(ctx)) return;
   const found = (
     await inFrames<DetectResult, []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.detect() ?? { found: false, score: 0 }, [])
   )

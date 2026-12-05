@@ -4,6 +4,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Settings } from '../shared/types';
 import { AGENT_SYSTEM, parsePlan, PLAN_SCHEMA, planText } from './agent-prompt';
+import { GUESS_SCHEMA, GUESS_SYSTEM, guessText, parseGuesses } from './guess-prompt';
 import { answerSchema, parseAnswer, SYSTEM, userText } from './prompt';
 import { ProviderError, type ImageInput, type Provider } from './provider';
 
@@ -90,6 +91,17 @@ export function createAnthropicProvider(deps: { fetch?: typeof fetch; maxRetries
       const content: Content = [...images.flatMap(picture), { type: 'text', text: userText(q, s.explain) }];
       const res = await request(s, SYSTEM, content, answerSchema(q.kind, s.explain), !!opts.plain);
       return { answer: parseAnswer(res.text), plain: res.plain };
+    },
+
+    async guess(input, s, opts = {}) {
+      // The clock is running: answer quickly. Low effort and no web search keep a reply to a few seconds.
+      const fast: Settings = { ...s, effort: 'low', webSearch: false };
+      const res = await request(fast, GUESS_SYSTEM, [{ type: 'text', text: guessText(input) }], GUESS_SCHEMA as unknown as Record<string, unknown>, !!opts.plain);
+      try {
+        return { guesses: parseGuesses(res.text, input.tried), plain: res.plain };
+      } catch (e) {
+        throw new ProviderError(e instanceof Error ? e.message : String(e));
+      }
     },
 
     async plan(input, image, s, opts = {}) {

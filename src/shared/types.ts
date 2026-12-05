@@ -83,6 +83,11 @@ export interface Settings {
   touchButton: boolean;
   /** Select the answer automatically whenever Socrative shows a new question. */
   autoSocrative: boolean;
+  /**
+   * krillion.io: send guesses by itself as each prompt opens, moving on to the next guess at once
+   * when one is rejected. Off: the shortcut only types the best guess.
+   */
+  autoKrillion: boolean;
   /** General mode: take over when the structured detectors find nothing or a fill does not take. */
   agent: boolean;
   /** Real browser input (chrome.debugger) when a page ignores script-made events. */
