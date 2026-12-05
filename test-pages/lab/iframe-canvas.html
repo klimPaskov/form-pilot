@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lab: host page with an embedded picture exercise</title>
+    <link rel="stylesheet" href="lab.css" />
+    <script src="lab.js"></script>
+  </head>
+  <body>
+    <h1>Course: Unit 4 practice</h1>
+    <p>Complete the activity below.</p>
+    <!-- Served from another origin (localhost vs 127.0.0.1), like an exercise embedded from a learning platform. -->
+    <iframe id="ex" width="760" height="420" style="border: 1px solid #999; margin-top: 30px; margin-left: 40px"></iframe>
+    <script>
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      document.getElementById('ex').src = `${location.protocol}//${other}:${location.port}/test-pages/lab/canvas.html`;
+    </script>
+  </body>
+</html>

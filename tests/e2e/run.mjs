@@ -46,6 +46,8 @@ const CASES = [
   { page: 'far-question', mode: 'agent', path: 'agent' },
   { page: 'editor', mode: 'agent', path: 'agent' },
   { page: 'keyed', mode: 'agent', path: 'agent' },
+  { page: 'iframe-canvas', mode: 'agent', path: 'agent' },
+  { page: 'iframe-dnd', mode: 'agent', path: 'agent' },
 ].filter((c) => !only || only.includes(c.page));
 
 function serveStatic(port) {

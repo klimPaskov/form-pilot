@@ -8,8 +8,8 @@
 import { createAnthropicProvider } from '../ai/anthropic';
 import type { PlanInput } from '../ai/agent-prompt';
 import { ProviderError, type ImageInput, type Provider } from '../ai/provider';
-import type { PageApi } from '../content/index';
-import type { ActResult, Action, Observation, Plan } from '../shared/agent';
+import type { Look, PageApi } from '../content/index';
+import type { ActResult, Action, Plan } from '../shared/agent';
 import { loadSettings, saveSettings } from '../shared/settings';
 import type { Answer, ApplyResult, DetectResult, IndicatorMode, Question, Settings, StatusState } from '../shared/types';
 import { agentSummary, runAgent, type AgentReport } from './agent';
@@ -270,41 +270,101 @@ async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
 
 // ---- general mode ------------------------------------------------------------------------------------
 
-type Look = { obs: Observation; scale: number };
+/** Numbers of elements in embedded frames are offset by this much per frame, to keep them apart. */
+const FRAME_STEP = 10000;
 
+interface Slot {
+  frameId: number;
+  base: number;
+  rect: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * General mode. The screen is described as one outline across the page and every visible embedded
+ * frame (exercises are often embedded from another site), each frame's elements numbered apart.
+ */
 async function general(ctx: Ctx, hint?: string): Promise<void> {
   const { settings, tabId, windowId, status } = ctx;
-  let frameId = 0;
+  let slots: Slot[] = [];
+  /** Global ref -> where it lives. */
+  let refs = new Map<number, { frameId: number; local: number }>();
   let scale = 1;
+  let lastFrame = 0;
   status('working');
+
+  const look = (frameId: number, opts: Record<string, unknown>) =>
+    inFrames<Look | null, [Record<string, unknown>]>(tabId, [frameId], (o) => (globalThis as unknown as G).__formPilot?.look(o) ?? null, [opts]).then((r) => r[0]?.result ?? null);
+  const mark = (frameId: number, base: number) => inFrames(tabId, [frameId], (b: number) => (globalThis as unknown as G).__formPilot.mark(b), [base]);
+  const route = (x: number, y: number): Slot => {
+    // A point inside an embedded frame belongs to that frame (the last one listed wins: frames inside frames).
+    const p = { x: x / scale, y: y / scale };
+    return [...slots].reverse().find((s) => s.base > 0 && p.x >= s.rect.x && p.y >= s.rect.y && p.x < s.rect.x + s.rect.w && p.y < s.rect.y + s.rect.h) ?? slots[0];
+  };
 
   const report: AgentReport = await runAgent(
     {
       observe: async () => {
-        const frames = (await inFrames<Look | null, []>(tabId, 'all', () => (globalThis as unknown as G).__formPilot?.look() ?? null, [])).filter(
-          (f): f is Frame<Look> => !!f.result,
+        const top = await look(0, {});
+        if (!top) throw new Error('This page cannot be read');
+        scale = top.scale;
+        const vw = top.size.w;
+        const vh = top.size.h;
+        slots = [{ frameId: 0, base: 0, rect: { x: 0, y: 0, w: vw, h: vh } }];
+        refs = new Map();
+        const titles = [top.obs.title];
+        const parts = [top.obs.outline];
+        let count = top.obs.count;
+        for (const r of top.obs.outline.matchAll(/^\[(\d+)\]/gm)) refs.set(+r[1], { frameId: 0, local: +r[1] });
+
+        const others = (await inFrames<Look | null, [Record<string, unknown>]>(tabId, 'all', (o) => (globalThis as unknown as G).__formPilot?.look(o) ?? null, [{ scale }])).filter(
+          (f): f is Frame<Look> => f.frameId !== 0 && !!f.result && f.result.visible && f.result.obs.count > 0,
         );
-        // Work in the top frame unless the exercise clearly lives in an embedded one.
-        const top = frames.find((f) => f.frameId === 0) ?? frames[0];
-        const richest = [...frames].sort((a, b) => b.result.obs.count - a.result.obs.count)[0];
-        const chosen = richest && top && richest.result.obs.count > Math.max(2, top.result.obs.count * 2) ? richest : top;
-        if (!chosen) throw new Error('This page cannot be read');
-        frameId = chosen.frameId;
-        scale = chosen.result.scale;
-        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.mark(), []);
-        return chosen.result.obs;
+        for (const f of others) {
+          let child: Look | null = f.result;
+          if (!child.offset) {
+            // From another origin: the frame cannot see where it is, but the page around it can.
+            const at = (await inFrames<{ x: number; y: number } | null, [string]>(tabId, [0], (u) => (globalThis as unknown as G).__formPilot.frameRect(u), [child.obs.url]))[0]?.result;
+            if (!at) continue;
+            child = await look(f.frameId, { scale, offset: at });
+            if (!child?.offset) continue;
+          }
+          const { x, y } = child.offset;
+          if (x >= vw || y >= vh || x + child.size.w <= 0 || y + child.size.h <= 0) continue; // scrolled out of view
+          const base = FRAME_STEP * slots.length;
+          slots.push({ frameId: f.frameId, base, rect: { x, y, w: child.size.w, h: child.size.h } });
+          titles.push(child.obs.title);
+          count += child.obs.count;
+          parts.push(
+            `--- embedded frame: ${child.obs.title || child.obs.url} ---\n` +
+              child.obs.outline.replace(/^\[(\d+)\]/gm, (_m: string, n: string) => {
+                refs.set(base + +n, { frameId: f.frameId, local: +n });
+                return `[${base + +n}]`;
+              }),
+          );
+        }
+        for (const s of slots) await mark(s.frameId, s.base).catch(() => {});
+        return { ...top.obs, title: titles.filter(Boolean).join(' - '), outline: parts.join('\n'), count };
       },
       shot: (obs) => viewportShot(windowId, obs.width, obs.height),
       unmark: async () => {
-        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
+        for (const s of slots) await inFrames(tabId, [s.frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
       },
-      perform: async (a) =>
-        (await inFrames<ActResult, [Action, number]>(tabId, [frameId], (action, s) => (globalThis as unknown as G).__formPilot.act(action, s), [a, scale]))[0].result,
+      perform: async (a) => {
+        const where = a.ref ? refs.get(a.ref) : undefined;
+        const target = a.to ? refs.get(a.to) : undefined;
+        if (a.ref && !where) return { ok: false, changed: false, method: 'none', detail: `there is no element [${a.ref}]` };
+        if (a.to && !target) return { ok: false, changed: false, method: 'none', detail: `there is no element [${a.to}]` };
+        const frameId = where?.frameId ?? target?.frameId ?? route(a.x, a.y).frameId;
+        if (target && target.frameId !== frameId) return { ok: false, changed: false, method: 'none', detail: 'cannot drag from one embedded frame into another' };
+        lastFrame = frameId;
+        const local: Action = { ...a, ref: where?.local ?? 0, to: target?.local ?? 0 };
+        return (await inFrames<ActResult, [Action, number]>(tabId, [frameId], (action, s) => (globalThis as unknown as G).__formPilot.act(action, s), [local, scale]))[0].result;
+      },
       trusted: (t) => trustedInput(tabId, t),
-      changed: async () => (await inFrames<boolean, []>(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.changed(), []))[0].result,
+      changed: async () => (await inFrames<boolean, []>(tabId, [lastFrame], () => (globalThis as unknown as G).__formPilot.changed(), []))[0].result,
       finish: async () => {
         await releaseDebugger(tabId);
-        await inFrames(tabId, [frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
+        for (const s of slots) await inFrames(tabId, [s.frameId], () => (globalThis as unknown as G).__formPilot.unmark(), []).catch(() => {});
       },
     },
     {

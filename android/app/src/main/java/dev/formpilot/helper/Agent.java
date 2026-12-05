@@ -42,7 +42,7 @@ final class Agent {
             + "- wait: give the page a moment.\n\n"
             + "How to work:\n"
             + "- First understand the task from the text and the screenshot and decide the answers; then act. Matching: drag when the items are draggable or there are drop zones, otherwise click one item and then its partner. Ordering: move items until the order is right. Blanks, options and written answers: fill them as asked, in the language of the task.\n"
-            + "- Put every action you can already decide into one reply, in the order they should happen. Set \"final\" to true when these actions complete the task and their effect needs no look; otherwise false, and you will be shown the screen again.\n"
+            + "- Put every action you can already decide into one reply, in the order they should happen. Refs stay valid while you act: each element is looked up again just before its action, so a list that re-arranges after a drag is fine. Set \"final\" to true when these actions complete the task and their effect needs no look; otherwise false, and you will be shown the screen again.\n"
             + "- Later turns list what your earlier actions did. \"no change\" means the page did not react to that action: try another way (click instead of drag, a different element, coordinates) instead of repeating it. Never redo an action that worked.\n"
             + "- status \"act\": actions are given. \"done\": everything is already answered correctly, nothing to do. \"blocked\": it cannot be done here; say why in note.\n"
             + "- Never submit, send, finish, check, grade, go to the next page or leave the page: elements marked (forbidden) are for the user to press. Leave correct answers alone.\n"
@@ -201,7 +201,8 @@ final class Agent {
             CharSequence hint = n.getHintText();
             node.name = hint != null && hint.length() > 0 ? hint.toString() : (n.isShowingHintText() && text != null ? text.toString() : "");
         } else {
-            node.name = label.length() > 90 ? label.substring(0, 90) : label;
+            int cap = kind.equals("text") || kind.equals("heading") ? 300 : 90;
+            node.name = label.length() > cap ? label.substring(0, cap) : label;
         }
         node.forbidden = kind.equals("link") || ((kind.equals("button") || kind.equals("clickable")) && FORBIDDEN.matcher(node.name.trim()).matches());
         Integer ref = refs.get(n);

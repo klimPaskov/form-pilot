@@ -8,7 +8,9 @@
     "package": "node build.mjs --zip",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package:public": "node build.mjs --zip --no-key"
+    "package:public": "node build.mjs --zip --no-key",
+    "e2e": "node tests/e2e/run.mjs",
+    "e2e:android": "node tests/e2e/android.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0"

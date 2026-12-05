@@ -1,0 +1,67 @@
+# Testing
+
+## Before you start
+
+- **Your Anthropic account needs credit.** During this development cycle every API call was rejected
+  with "Your credit balance is too low". Form Pilot now says so in plain words ("Your Anthropic
+  account is out of credit"), but nothing will work until credit is added at
+  [console.anthropic.com](https://console.anthropic.com/) (Plans & Billing).
+- Desktop: replace the extension folder with the new `form-pilot.zip`, reload it in
+  `chrome://extensions`, and check `chrome://extensions/shortcuts` shows **Alt+Shift+Q** for
+  "General mode" (set it there if it is empty).
+- Android: install the new `form-pilot-helper.apk` over the old one. Settings and key are kept. If the
+  accessibility switch turned itself off, turn it on again from the app's button.
+
+## Checklist (about 20 minutes)
+
+Desktop (Chrome):
+
+1. [ ] Google Form, ordinary questions: Alt+Q on one question, Alt+W on a whole page, Alt+Shift+W on a
+   multi-page form. Same as before; nothing is submitted.
+2. [ ] krillion.io daily dive: Alt+Q fills an answer to the prompt in the box. (DIVE is never pressed.)
+3. [ ] A drag-and-drop or matching exercise (Wordwall, LearningApps, Quizlet Match, an H5P "drag the
+   words" or "drag and drop" on h5p.org): Alt+Shift+Q. Expect 10-40 seconds; the dot turns green, or
+   amber with "Could not confirm everything".
+4. [ ] An ordering exercise (put items in order): Alt+Shift+Q.
+5. [ ] If a page ignores it, watch for the "Form Pilot started debugging this browser" bar: that is the
+   real-input fallback. It should disappear when the run ends.
+6. [ ] Press Alt+Shift+Q again during a run: it stops.
+
+Android (Chrome):
+
+7. [ ] Google Form and Socrative as before (tap / hold / auto mode).
+8. [ ] A matching or drag exercise: tap the dot (general mode takes over when there is no ordinary
+   question). On pages built with the browser's own drag and drop, each drag takes about 3 seconds
+   (long press, then a slow move) — that is expected.
+9. [ ] A custom quiz where answers are coloured buttons (Quizizz/Wayground-style): tap the dot.
+10. [ ] Tap the dot during a run: it stops.
+
+If something fails, note the site, what the exercise looked like, the dot's colour and the message.
+
+## What was verified during development, and how
+
+There was no access to a physical device or to working API credit. Instead:
+
+| Check | Desktop | Android |
+| --- | --- | --- |
+| Unit tests (detection, executor ladders, loop recovery, protocol) | 64 pass | — |
+| 21 lab exercises, scripted planner, real extension in Chrome for Testing | 21 / 21 | — |
+| Same lab exercises on an emulator (Pixel 6, Android 14 / Chrome 113 and Android 15 / Chrome 124), scripted planner | — | see release notes |
+| A separate model as the planner, seeing only the outline, screenshot and history (bridge mode) | 19 / 19 | see release notes |
+| krillion.io live: question found, answer typed | yes (fast path, by hand) | — |
+| Real Claude end to end | not possible (no credit) | not possible (no credit) |
+
+## Known limitations
+
+- Not run against real Claude in this cycle; Claude's own planning quality on unusual exercises is
+  untested. The planner instructions were validated with a stand-in model only.
+- Not run on a physical phone in this cycle. Gesture timings were measured on the emulator; real
+  phones and newer Chrome versions may differ (Chrome's long-press drag in particular).
+- Android: on Chrome 113 (Android 14 emulator) a second native drag-and-drop on the same page does
+  not start, even with Android's own `input draganddrop` — a Chrome bug, not fixable from the helper.
+- Android: pages that only listen to the mouse cannot be dragged by touch (neither by a person).
+- Exercises drawn entirely on a canvas, and coordinate-only targets, depend on reading the screenshot;
+  they are slower and less certain.
+- Cross-origin frames inside cross-origin frames are not read.
+- The real-input fallback (desktop) shows Chrome's debugging bar and does not work while DevTools is
+  open on that tab.

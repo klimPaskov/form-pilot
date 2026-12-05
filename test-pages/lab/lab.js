@@ -4,6 +4,8 @@ window.lab = {
   solved(ok, detail) {
     document.body.dataset.solved = String(!!ok);
     document.body.dataset.detail = detail || '';
+    // Embedded in another page: report to it as well (the tests read the top page).
+    if (window.top !== window) window.parent.postMessage({ lab: 'solved', ok: !!ok, detail: detail || '' }, '*');
   },
 };
 window.addEventListener('DOMContentLoaded', () => {
@@ -12,5 +14,13 @@ window.addEventListener('DOMContentLoaded', () => {
   const bar = document.createElement('p');
   bar.innerHTML = '<button id="submit" type="button">Submit</button> <button id="check" type="button">Check answers</button>';
   document.body.append(bar);
-  for (const b of bar.querySelectorAll('button')) b.addEventListener('click', () => (document.body.dataset.submitted = 'true'));
+  for (const b of bar.querySelectorAll('button'))
+    b.addEventListener('click', () => {
+      document.body.dataset.submitted = 'true';
+      if (window.top !== window) window.parent.postMessage({ lab: 'submitted' }, '*');
+    });
+  window.addEventListener('message', (e) => {
+    if (e.data?.lab === 'solved') lab.solved(e.data.ok, e.data.detail);
+    if (e.data?.lab === 'submitted') document.body.dataset.submitted = 'true';
+  });
 });

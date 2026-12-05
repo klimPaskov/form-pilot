@@ -11,7 +11,7 @@ import { inView } from './dom';
 import { click } from './fill';
 import { showStatus } from './indicator';
 import { findNext } from './next';
-import { hideMarks, observe, showMarks } from './snapshot';
+import { deepQuery, frameOffset, hideMarks, observe, setFrameOffset, showMarks } from './snapshot';
 import type { Detected } from './types';
 
 let current: Detected | null = null;
@@ -26,6 +26,15 @@ const gone: ApplyResult = { ok: false, message: 'The question is no longer on th
 
 /** Screenshots sent to the planner are at most this wide; coordinates are scaled to match. */
 const MAX_SHOT_WIDTH = 1400;
+
+export interface Look {
+  obs: Observation;
+  scale: number;
+  /** Where this frame sits in the tab, or null when that cannot be known from inside. */
+  offset: { x: number; y: number } | null;
+  size: { w: number; h: number };
+  visible: boolean;
+}
 
 const api = {
   // ---- structured fast path ----
@@ -82,20 +91,45 @@ const api = {
 
   // ---- general mode ----
   /** Describes what is on screen as an outline of text and numbered elements. */
-  look(): { obs: Observation; scale: number } {
-    const width = (() => {
+  look(opts: { scale?: number; offset?: { x: number; y: number } } = {}): Look {
+    if (opts.offset) setFrameOffset(opts.offset);
+    const scale = opts.scale ?? Math.min(1, MAX_SHOT_WIDTH / Math.max(1, window.innerWidth));
+    const off = frameOffset();
+    return {
+      obs: observe(scale),
+      scale,
+      offset: window.top === window ? { x: 0, y: 0 } : off,
+      size: { w: window.innerWidth, h: window.innerHeight },
+      visible: document.visibilityState === 'visible' && window.innerWidth > 20 && window.innerHeight > 20,
+    };
+  },
+  /** Top frame only: where an embedded frame showing `url` sits in the viewport. */
+  frameRect(url: string): { x: number; y: number } | null {
+    const want = (() => {
       try {
-        return window.top?.innerWidth ?? window.innerWidth;
+        const u = new URL(url);
+        return u.origin + u.pathname;
       } catch {
-        return window.innerWidth;
+        return url;
       }
     })();
-    const scale = Math.min(1, MAX_SHOT_WIDTH / Math.max(1, width));
-    return { obs: observe(scale), scale };
+    for (const frame of deepQuery<HTMLIFrameElement>(document, 'iframe,frame')) {
+      let src = '';
+      try {
+        const u = new URL(frame.src, location.href);
+        src = u.origin + u.pathname;
+      } catch {
+        continue;
+      }
+      if (src !== want) continue;
+      const r = frame.getBoundingClientRect();
+      return { x: r.left + frame.clientLeft, y: r.top + frame.clientTop };
+    }
+    return null;
   },
-  /** Draws the element numbers for the screenshot. */
-  mark(): void {
-    showMarks();
+  /** Draws the element numbers for the screenshot, `base` added to each. */
+  mark(base = 0): void {
+    showMarks(base);
   },
   unmark(): void {
     hideMarks();

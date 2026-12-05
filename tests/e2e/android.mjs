@@ -74,6 +74,12 @@ function serveStatic(port) {
 // ---- one-time setup ----------------------------------------------------------------------------------
 for (let i = 0; i < 90 && !shell('getprop sys.boot_completed').includes('1'); i++) await sleep(2000);
 adb('install', '-r', path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'));
+// Android 13+ blocks accessibility for sideloaded apps until "restricted settings" are allowed (test device only).
+try {
+  shell(`appops set ${PKG} ACCESS_RESTRICTED_SETTINGS allow`);
+} catch {
+  /* older Android */
+}
 shell(`settings put secure enabled_accessibility_services ${PKG}/${PKG}.PilotService`);
 shell('settings put secure accessibility_enabled 1');
 shell(`echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line`);
@@ -86,6 +92,11 @@ try {
 shell('settings put system screen_off_timeout 1800000');
 shell('input keyevent KEYCODE_WAKEUP');
 await sleep(3000);
+for (let i = 0; i < 20 && !shell('dumpsys accessibility').includes(`${PKG}/`); i++) await sleep(1000);
+if (!shell('dumpsys accessibility').includes(`${PKG}/`)) {
+  console.error('The accessibility service of the helper is not running on the emulator.');
+  process.exit(2);
+}
 hook(`--es baseUrl http://${HOST}:${MOCK} --es apiKey test-key`);
 adb('forward', `tcp:${DEVTOOLS}`, 'localabstract:chrome_devtools_remote');
 

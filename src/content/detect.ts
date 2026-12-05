@@ -364,8 +364,15 @@ function build(block: Element, ctls: Ctl[], adapter: Adapter | undefined, unit: 
   }
   if (prompt.length < 3) prompt = fieldLabel || clean(first.getAttribute('placeholder') ?? first.getAttribute('title'));
   if (!prompt) return null;
-  // A field that says little about itself ("Your answer"): the question is elsewhere on screen.
-  const context = !adapter?.prompt && prompt.length < 40 && hasLayout() ? visibleText(1500) : '';
+  // A field that says little about itself ("Your answer"), or one whose surroundings are the whole
+  // page: the question is somewhere on screen. Send the page as context, in reading order.
+  let context = '';
+  if (!adapter?.prompt && hasLayout() && (kind === 'text' || kind === 'longtext') && prompt.length > 400) {
+    prompt = labelOf(first) || clean(first.getAttribute('placeholder')) || 'the answer field';
+    context = visibleText(1500);
+  } else if (!adapter?.prompt && prompt.length < 40 && hasLayout()) {
+    context = visibleText(1500);
+  }
   if (kind === 'blanks' && !unit.cloze) {
     prompt += ` Fields: ${of('text').map((el, i) => `[${i + 1}] ${labelOf(el) || 'answer'}`).join(', ')}`;
   }

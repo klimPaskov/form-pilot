@@ -130,6 +130,7 @@ function kindOf(el: Element): string {
     const href = el.getAttribute('href');
     if (href !== null) return href === '#' || href === '' || href.startsWith('javascript:') ? 'button' : '';
   }
+  if ((tag === 'CANVAS' || tag === 'svg') && hasLayout() && getComputedStyle(el).pointerEvents === 'none') return ''; // decoration
   if (tag === 'CANVAS') return big(el) ? 'canvas' : '';
   if (tag === 'svg') return big(el) && !el.querySelector('[role],[tabindex],[onclick],[draggable=true]') ? 'graphic' : '';
   if (el.getAttribute('draggable') === 'true') return 'draggable';
@@ -301,7 +302,14 @@ function scan(scale = 1, dx = 0, dy = 0): Scan {
 let lastElems: Elem[] = [];
 
 /** Position of this frame inside the top window, or null when it cannot be known (cross-origin). */
+/** Set by the background for frames from another origin, whose position cannot be read from inside. */
+let offsetOverride: { x: number; y: number } | null = null;
+export function setFrameOffset(o: { x: number; y: number } | null): void {
+  offsetOverride = o;
+}
+
 export function frameOffset(): { x: number; y: number } | null {
+  if (offsetOverride) return offsetOverride;
   let x = 0;
   let y = 0;
   try {
@@ -351,8 +359,9 @@ export function observe(scale = 1): Observation {
   return {
     url: location.href.slice(0, 200),
     title: document.title.slice(0, 100),
-    width: Math.round((top ? window.innerWidth : (window.top?.innerWidth ?? window.innerWidth)) * scale),
-    height: Math.round((top ? window.innerHeight : (window.top?.innerHeight ?? window.innerHeight)) * scale),
+    // (a frame's own size; the background uses the top frame's)
+    width: Math.round((top ? window.innerWidth : window.innerWidth) * scale),
+    height: Math.round((top ? window.innerHeight : window.innerHeight) * scale),
     outline,
     count: s.elems.length,
   };
@@ -394,7 +403,8 @@ export function hideMarks(): void {
   marks = undefined;
 }
 
-export function showMarks(): void {
+/** `base` is added to every number (frames are numbered apart from each other). */
+export function showMarks(base = 0): void {
   hideMarks();
   marks = document.createElement('div');
   marks.setAttribute('data-form-pilot', '');
@@ -402,7 +412,7 @@ export function showMarks(): void {
   for (const e of lastElems) {
     if (e.y + e.h <= 0 || e.y >= window.innerHeight) continue;
     const tag = document.createElement('span');
-    tag.textContent = String(e.ref);
+    tag.textContent = String(base + e.ref);
     tag.style.cssText =
       `position:absolute;left:${Math.max(0, Math.round(e.x) - 3)}px;top:${Math.max(0, Math.round(e.y) - 7)}px;` +
       'font:bold 10px/12px Arial,sans-serif;color:#000;background:#ffe45c;border:1px solid #000;border-radius:3px;padding:0 2px;opacity:.92';
