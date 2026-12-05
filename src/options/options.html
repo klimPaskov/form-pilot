@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Form Pilot - site settings</title>
+    <title>Form Pilot - settings</title>
     <style>
       :root { color-scheme: light dark; --line: #d5d8dc; --muted: #6b7280; }
       @media (prefers-color-scheme: dark) { :root { --line: #3a3d42; --muted: #9aa0a6; } }
@@ -11,16 +11,85 @@
       h2 { font-size: 15px; margin: 26px 0 4px; }
       p { margin: 0 0 12px; color: var(--muted); }
       .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
-      .row.top { align-items: flex-start; }
       label { flex: 1; }
       small { display: block; color: var(--muted); font-size: 12px; }
-      textarea { width: 200px; height: 90px; font: inherit; box-sizing: border-box; }
-      #saved { color: var(--muted); font-size: 12px; min-height: 1em; }
+      select, input[type='password'] { width: 200px; box-sizing: border-box; font: inherit; padding: 3px 5px; }
+      input[type='number'] { width: 60px; font: inherit; }
+      button { font: inherit; padding: 4px 9px; cursor: pointer; }
+      kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+      kbd.missing { color: #b3261e; border-color: #b3261e; }
+      #saved { position: fixed; bottom: 14px; right: 18px; color: var(--muted); font-size: 12px; }
     </style>
   </head>
   <body>
     <h1>Form Pilot</h1>
-    <p>Settings for particular websites. Everything else is in the toolbar popup. Changes are saved at once.</p>
+    <p>All settings. The toolbar popup has the run controls and the most used of these. Changes are saved at once.</p>
+
+    <h2>General</h2>
+    <div class="row"><label for="enabled">Enabled</label><input type="checkbox" id="enabled" /></div>
+    <div class="row">
+      <label for="runMode">Run mode <small id="modeNote"></small></label>
+      <select id="runMode">
+        <option value="manual">Manual</option>
+        <option value="fill">Auto Fill</option>
+        <option value="submit">Auto Fill &amp; Submit</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="retries">Retries per screen <small>Auto Fill &amp; Submit: other ways tried before giving up</small></label>
+      <input type="number" id="retries" min="0" max="10" />
+    </div>
+
+    <h2>Claude</h2>
+    <div class="row"><label for="model">Model</label><select id="model"></select></div>
+    <div class="row">
+      <label for="effort">Effort <small>Lower is faster</small></label>
+      <select id="effort">
+        <option>low</option><option>medium</option><option>high</option><option>xhigh</option>
+      </select>
+    </div>
+    <div class="row"><label for="explain">Show a short explanation</label><input type="checkbox" id="explain" /></div>
+    <div class="row"><label for="webSearch">Let Claude search the web</label><input type="checkbox" id="webSearch" /></div>
+    <div class="row">
+      <label for="apiKey">API key <small id="keyNote"></small></label>
+      <input type="password" id="apiKey" autocomplete="off" />
+    </div>
+
+    <h2>Pages</h2>
+    <div class="row">
+      <label for="indicator">On-page indicator</label>
+      <select id="indicator">
+        <option value="off">Hidden</option>
+        <option value="minimal">Small dot</option>
+        <option value="full">Dot + answer</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="visionFallback">Screenshot fallback <small>When no form fields are found</small></label>
+      <input type="checkbox" id="visionFallback" />
+    </div>
+    <div class="row">
+      <label for="agent">General mode as fallback <small>When no ordinary question is found, or a fill fails</small></label>
+      <input type="checkbox" id="agent" />
+    </div>
+    <div class="row">
+      <label for="trustedInput">Real input when needed <small>For pages that ignore scripted input; Chrome shows a debugging bar meanwhile</small></label>
+      <input type="checkbox" id="trustedInput" />
+    </div>
+    <div class="row">
+      <label for="touchButton">Floating button <small>For phones: tap instead of a shortcut</small></label>
+      <input type="checkbox" id="touchButton" />
+    </div>
+
+    <h2>Shortcuts</h2>
+    <div class="row">
+      <label>Keyboard shortcuts <small>Pressing one during a run stops it</small></label>
+      <button id="change">Change</button>
+    </div>
+    <div class="row"><label>Start the run mode</label><kbd id="key-answer-agent">-</kbd></div>
+    <div class="row"><label>One question</label><kbd id="key-answer">-</kbd></div>
+    <div class="row"><label>Whole page</label><kbd id="key-answer-page">-</kbd></div>
+    <div class="row"><label>Whole form <small>All pages; never submits</small></label><kbd id="key-answer-form">-</kbd></div>
 
     <h2>Socrative</h2>
     <div class="row">
@@ -30,7 +99,7 @@
 
     <h2>Word games (krillion.io and similar)</h2>
     <p>
-      These follow the run mode in the popup like any other page: Auto Fill types the best answer, Auto Fill &amp; Submit plays
+      These follow the run mode like any other page: Auto Fill types the best answer, Auto Fill &amp; Submit plays
       on by itself (on krillion.io, the whole dive from the first prompt to the end).
     </p>
 

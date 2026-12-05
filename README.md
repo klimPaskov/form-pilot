@@ -57,7 +57,7 @@ Form Pilot card in `chrome://extensions`.
 - Questions that already have an answer are left alone. Clear an answer to have it redone.
 - Pressing any shortcut during a page, form or general run stops it.
 - On **Socrative**, the answer is selected automatically as each question appears (switch it off in
-  Site settings). "Submit Answer" is still yours to press.
+  the settings page). "Submit Answer" is still yours to press.
 - **Word games** (krillion.io and pages built like it: a prompt such as "Name a fruit", one answer
   box, a send button and a verdict) are recognised by their shape. Form Pilot asks for a ranked
   list of answers at once, so a rejected one ("already said", "not a word") is followed by the next
@@ -106,9 +106,9 @@ if you prefer.
 
 The popup (extension icon) has the settings: on/off, model, effort, indicator style, explanations,
 web search, screenshot fallback, general mode, real input, floating button, API key, the run mode
-with its controls, and a Run button for each shortcut. Settings for particular websites (Socrative
-auto mode) are on a separate **Site settings** page:
-the last row of the popup, or Extension options in `chrome://extensions`.
+with its controls, and a Run button for each shortcut. The **settings page** has all of these plus
+the settings for particular websites (Socrative auto mode): "All settings" in the last row of the
+popup, or Extension options in `chrome://extensions`.
 
 ## Install on Android
 

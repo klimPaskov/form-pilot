@@ -1,4 +1,10 @@
-import type { Settings } from './types';
+import type { RunMode, Settings } from './types';
+
+export const MODE_NOTES: Record<RunMode, string> = {
+  manual: 'Start works on what is on screen once (drag, match, sort, custom widgets). Nothing is submitted.',
+  fill: 'Start answers everything, page after page, without submitting.',
+  submit: 'For practice and test activities: answers, submits, checks the result and goes on to the end.',
+};
 
 // Replaced at build time with the key from config.local.json (empty if there is none).
 declare const __BAKED_KEY__: string;

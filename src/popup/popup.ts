@@ -1,13 +1,7 @@
 // Settings popup. Optional: the extension works with its defaults without ever opening this.
 
-import { BAKED_KEY, DEFAULTS, MODELS, saveSettings } from '../shared/settings';
+import { BAKED_KEY, DEFAULTS, MODE_NOTES, MODELS, saveSettings } from '../shared/settings';
 import type { RunMode, Settings } from '../shared/types';
-
-const MODE_NOTES: Record<RunMode, string> = {
-  manual: 'Start works on what is on screen once (drag, match, sort, custom widgets). Nothing is submitted.',
-  fill: 'Start answers everything, page after page, without submitting.',
-  submit: 'For practice and test activities: answers, submits, checks the result and goes on to the end.',
-};
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'agent'] as const;
@@ -53,7 +47,7 @@ async function init(): Promise<void> {
     missing ||= !c.shortcut;
   }
   if (missing) $('change').textContent = 'Set up';
-  // Settings for particular websites live on their own page.
+  // The settings page has every setting, the site-specific ones included.
   $('sites').addEventListener('click', () => {
     void chrome.runtime.openOptionsPage();
     window.close();
