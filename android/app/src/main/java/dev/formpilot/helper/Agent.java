@@ -36,7 +36,7 @@ final class Agent {
             + "- click {ref} or {x,y}: press something, pick an option, tick a box, select a card or a point in a picture.\n"
             + "- type {ref, text}: replace the content of a field or editor with text.\n"
             + "- select {ref, text}: choose the option called text in a dropdown.\n"
-            + "- drag {ref, to} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take.\n"
+            + "- drag {ref, to}, {ref to x2,y2} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take (in a list, dropping onto an item puts the dragged one in its place). Use x2,y2 when the target has no ref.\n"
             + "- key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace.\n"
             + "- scroll {y}: scroll by y pixels (positive is down) when the rest of the task is out of view.\n"
             + "- wait: give the page a moment.\n\n"
@@ -105,6 +105,8 @@ final class Agent {
     private float scale = 1f;
     /** The page answered to the slow, long-press drag: use it first from now on. */
     private boolean longFirst;
+    /** Both kinds of drag failed in this batch. Reset each time the screen is looked at again. */
+    private boolean dragDead;
     private int screenW, screenH;
 
     Agent(PilotService svc, Claude claude) {
@@ -461,7 +463,10 @@ final class Agent {
                 if (target != null && target.forbidden) return refused;
                 if (node == null && x <= 0 && y <= 0) return "not done - drag needs a ref or a start position";
                 if (target == null && x2 <= 0 && y2 <= 0) return "not done - drag needs a target";
-                // An ordinary drag first; then one that starts with a long press.
+                if (dragDead) {
+                    effect[1] = 1;
+                    return "not tried - dragging had no effect on this page earlier; try another way (for matching, tap an item and then its partner)";
+                }
                 // Two kinds of drag: a quick one (what pointer- and touch-based drag libraries follow), and
                 // Chrome's own drag-and-drop, which starts only after the finger is held still for about a
                 // second and then needs an unhurried move. Whichever worked last is tried first.
@@ -476,7 +481,8 @@ final class Agent {
                         return ok(effect, slow ? "long-press drag" : "drag");
                     }
                 }
-                return "no change - the screen did not react to dragging";
+                dragDead = true; // every kind of drag failed: the rest of this batch's drags would too
+                return "no change - the screen did not react to either kind of drag (quick, or long-press)";
             }
             case "scroll": {
                 float dy = (float) a.optDouble("y", 400) / scale;
@@ -607,6 +613,7 @@ final class Agent {
                 break;
             }
             boolean allTookEffect = true;
+            dragDead = false;
             for (int i = 0; i < Math.min(actions.length(), MAX_ACTIONS) && !cancel.cancelled(); i++) {
                 JSONObject a = actions.optJSONObject(i);
                 if (a == null) continue;

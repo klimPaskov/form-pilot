@@ -25,7 +25,7 @@ Actions - use a ref whenever the element has one; set unused numbers to 0 and un
 - click {ref} or {x,y}: press something, pick an option, tick a box, select a card or a point in a picture.
 - type {ref, text}: replace the content of a field or editor with text.
 - select {ref, text}: choose the option called text in a dropdown.
-- drag {ref, to} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take.
+- drag {ref, to}, {ref to x2,y2} or {x,y to x2,y2}: move an item onto a target or into a slot, draw a connection, or move an item onto the item whose place it should take (in a list, dropping onto an item puts the dragged one in its place). Use x2,y2 when the target has no ref.
 - key {ref, text}: press one key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Space, Tab, Escape, Backspace.
 - scroll {y}: scroll by y pixels (positive is down) when the rest of the task is out of view.
 - wait: give the page a moment.
