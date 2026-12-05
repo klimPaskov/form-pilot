@@ -30,7 +30,7 @@ const CASES = [
   { page: 'far-question', mode: 'one', path: 'fast' },
   { page: 'date-time', mode: 'page', path: 'fast' },
   // The page rejects the (planted) answer: the tool must say so. `says`: what the status must contain.
-  { page: 'validation', mode: 'one', path: 'fast', says: /form says: Must be a number/ },
+  { page: 'validation', mode: 'one', path: 'fast', says: /form says: Must be a number/, scripted: true }, // needs the planted wrong answer "eight"
   { page: 'shadow', mode: 'page', path: 'fast' },
   { page: 'keyed', mode: 'one', path: 'fast' },
   { page: 'editor', mode: 'one', path: 'fast' },
@@ -59,7 +59,7 @@ const CASES = [
   { page: 'pilot-form', query: '?fill', mode: 'auto', run: 'fill', path: 'fast' },
   { page: 'wordgame', mode: 'auto', run: 'submit', path: 'fast', submits: true, says: /Game over/ },
   { page: 'guard', mode: 'auto', run: 'manual', path: 'agent' },
-].filter((c) => !only || only.includes(c.page));
+].filter((c) => (!only || only.includes(c.page)) && !(live && c.scripted));
 
 function serveStatic(port) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
