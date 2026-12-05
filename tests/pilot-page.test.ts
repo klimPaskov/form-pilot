@@ -83,7 +83,7 @@ function table(opts: { mine?: boolean; others?: string[] } = {}): void {
   const others = opts.others ?? ['daigon', 'E-N'];
   document.body.innerHTML = `
     <div class="ds-root pf-root" data-mode="round" data-phase="answering">
-      <div class="pf-room-privacy" aria-label="Unrated 3S table ABCD"></div>
+      <div class="pf-room-privacy" aria-label="3S table ABCD"></div>
       <div class="pf-seat me"><div class="pf-name">Hoops McCann</div></div>
       ${others.map((n) => `<div class="pf-seat"><div class="pf-name">${n}</div><div class="pf-say">dog</div></div>`).join('')}
       <div class="ds-card"><div class="prompt">Name a domesticated animal</div></div>
@@ -124,7 +124,7 @@ describe('Puffer Party', () => {
   });
 });
 
-const PS = (p: Partial<PartyState> = {}): PartyState => ({ mode: 'round', phase: 'answering', room: 'Unrated', quickPlay: false, me: 'me', prompt: 'Name a fruit', myTurn: true, said: [], ...p });
+const PS = (p: Partial<PartyState> = {}): PartyState => ({ mode: 'round', phase: 'answering', me: 'me', prompt: 'Name a fruit', myTurn: true, said: [], ...p });
 
 function partyIo(states: PartyState[], verdicts: Record<string, 'passed' | 'rejected'>) {
   const sent: string[] = [];

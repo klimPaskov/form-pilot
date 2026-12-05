@@ -33,7 +33,7 @@
       d.sent = '';
       d.passed = '0';
       d.repeats = '0';
-      document.getElementById('priv').setAttribute('aria-label', 'Unrated 3S table ABCD');
+      document.getElementById('priv').setAttribute('aria-label', '3S table ABCD');
       const seats = document.getElementById('seats');
       for (const [i, n] of ['Hoops McCann', ...others].entries()) seats.insertAdjacentHTML('beforeend', `<div class="pf-seat${i ? '' : ' me'}"><div class="pf-name">${n}</div><div class="pf-say"></div></div>`);
       const valid = ['apple', 'banana', 'cherry', 'kiwi', 'mango', 'papaya', 'lychee', 'guava', 'grape', 'plum'];

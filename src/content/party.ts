@@ -2,7 +2,6 @@
 // answer in the category; a valid one passes the puffer on, a rejected one ("already said") keeps
 // it. Read from its own markup (observed in live games, 2026-12-05):
 //   .pf-root[data-mode]          lobby | round | door,  [data-phase] answering | preview
-//   .pf-room-privacy[aria-label] the table's name and type
 //   .pf-seat / .pf-seat.me       seats, with .pf-name; .me is the player on this browser
 //   .ds-card .prompt             the category
 //   input[aria-label="Your answer"]  enabled, placeholder "your puffer - type!" on your turn
@@ -18,8 +17,6 @@ import { clean, wait } from './dom';
 export interface PartyState {
   mode: string;
   phase: string;
-  room: string;
-  quickPlay: boolean;
   me: string;
   prompt: string;
   myTurn: boolean;
@@ -47,15 +44,11 @@ const verdict = (): string => clean([text('.pf-root .ds-reject'), text('.pf-root
 export function partyState(): PartyState | null {
   const r = root();
   if (!r) return null;
-  const privacy = clean(document.querySelector('.pf-room-privacy')?.getAttribute('aria-label') ?? '');
-  const settings = clean(document.querySelector('.pf-settings')?.textContent ?? '');
   const seats = [...document.querySelectorAll('.pf-seat')];
   const name = (s: Element): string => clean(s.querySelector('.pf-name')?.textContent ?? '');
   return {
     mode: r.dataset.mode ?? '',
     phase: r.dataset.phase ?? '',
-    room: privacy,
-    quickPlay: /QUICK PLAY/i.test(settings),
     me: name(seats.find((s) => s.classList.contains('me')) ?? document.createElement('i')),
     prompt: text('.pf-root .ds-card .prompt'),
     myTurn: myTurn(),
