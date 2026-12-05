@@ -67,6 +67,10 @@ const api = {
     listed = detectAll().filter((d) => !isAnswered(d));
     return listed.map((d) => d.question);
   },
+  /** How many ordinary questions the page has, answered ones included. */
+  total(): number {
+    return detectAll().length;
+  },
   /** Scrolls a listed question into view and returns it with its on-screen rectangle (for screenshots). */
   reveal(index: number): Question | null {
     const d = listed[index];

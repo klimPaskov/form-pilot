@@ -28,6 +28,8 @@ export interface PartyResult {
 const FIRST = 12;
 const REFILL = 10;
 const MAX_IDLE_MS = 20 * 60 * 1000;
+/** Requests per category at most: each one costs tokens, and a category does run out of answers. */
+const MAX_FETCHES = 5;
 
 /**
  * Plays turns until stopped or the page is left. `send` false (Auto Fill): the answers are only
@@ -41,20 +43,30 @@ export async function playParty(io: PartyIo, send: boolean): Promise<PartyResult
   let turns = 0;
   let idleSince = Date.now();
   let suggested = '';
+  /** Requests made for the current category; `exhausted`: the last one brought nothing new. */
+  let fetches = 0;
+  let exhausted = false;
   const seen = (): Set<string> => new Set(tried.map((t) => normaliseGuess(t.answer)));
   const fresh = (list: string[]): string[] => {
     const s = seen();
     return list.filter((g) => !s.has(normaliseGuess(g)));
   };
   const fetchMore = (count: number): void => {
-    if (pending) return;
+    // Without these limits a failing request, or a category with few answers left, would be
+    // asked about again every second and a half for the rest of the round.
+    if (pending || exhausted || fetches >= MAX_FETCHES) return;
+    fetches++;
     const want = prompt;
     pending = io
       .guess(want, [...tried, ...queue.map((q) => ({ answer: q, result: 'queued, not sent yet' }))], count)
-      .catch(() => [] as string[])
+      .catch(() => null)
       .then((list) => {
         pending = null;
-        if (want === prompt) queue.push(...fresh(list));
+        // A failed request is retried (within MAX_FETCHES); an empty answer means the category is used up.
+        if (!list || want !== prompt) return list ?? [];
+        const added = fresh(list).filter((g) => !queue.some((q) => normaliseGuess(q) === normaliseGuess(g)));
+        if (!added.length) exhausted = true;
+        queue.push(...added);
         return list;
       });
   };
@@ -79,11 +91,14 @@ export async function playParty(io: PartyIo, send: boolean): Promise<PartyResult
       tried = [];
       pending = null;
       suggested = '';
+      fetches = 0;
+      exhausted = false;
       fetchMore(FIRST);
     }
     for (const said of s.said) if (!seen().has(normaliseGuess(said))) tried.push({ answer: said, result: 'already said by someone' });
     queue = fresh(queue);
-    if (queue.length < 3) fetchMore(REFILL);
+    // Suggesting only (Auto Fill): top up when it is this player's turn, not whenever others talk.
+    if (queue.length < 3 && (send || s.myTurn)) fetchMore(REFILL);
     if (!s.myTurn || !prompt) continue;
 
     if (!queue.length && pending) {

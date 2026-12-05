@@ -80,6 +80,15 @@ describe('krillion loop', () => {
     expect(res?.text).toMatch(/try: oolong, green/);
   });
 
+  it('with the setting off asks only for the guesses it shows', async () => {
+    const f = fakeIo({ valid: {}, lists: [['bancha']] });
+    const counts: number[] = [];
+    const guess = f.io.guess;
+    f.io.guess = (p, t, n) => (counts.push(n), guess(p, t, n));
+    await playKrillion(f.io, false);
+    expect(counts).toEqual([5]);
+  });
+
   it('never resends a guess that went out without a verdict, but retries one that never left', async () => {
     const f = fakeIo({ valid: { oolong: 'Rare' }, lists: [['bancha', 'kuding', 'oolong']] });
     const send = f.io.send;

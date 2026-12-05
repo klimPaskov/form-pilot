@@ -395,8 +395,12 @@ async function answerMany(mode: 'page' | 'form', ctx: Ctx): Promise<void> {
   else await fillForm(driver, answer, ctl, report);
 
   if (!report.filled && !report.skipped && !report.failed) {
+    if (cancel) return status('ok', 'Stopped by you');
+    // Ordinary questions, all answered already: nothing to do, and no reason to pay for the general mode.
+    const total = (await inFrames<number, []>(ctx.tabId, 'all', () => (globalThis as unknown as G).__formPilot?.total() ?? 0, [])).reduce((n, f) => n + (f.result ?? 0), 0);
+    if (total) return status('ok', `All ${total} question${total === 1 ? ' is' : 's are'} already answered - nothing to fill. Clear an answer to have it redone.`, true);
     // No ordinary questions on this page: it may be an exercise only the general mode can work.
-    return settings.agent && !cancel ? general(ctx) : status('error', 'No unanswered question found on this page');
+    return settings.agent ? general(ctx) : status('error', 'No unanswered question found on this page');
   }
   status(report.failed || report.rejected || report.stopped ? 'low' : 'ok', summary(report, cancel), true);
 }

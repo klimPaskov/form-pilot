@@ -1,6 +1,6 @@
 // Page-side pieces of the autonomous modes, in jsdom: what the page says about itself, the submit
 // policy of the executor, Puffer Party's reader and gate, and the answer-box driver.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { perform } from '../src/content/act';
 import { partySend, partyState } from '../src/content/party';
 import { qbSend, qbState } from '../src/content/quickbox';
@@ -158,6 +158,33 @@ describe('Puffer Party loop', () => {
     await playParty(f.io, false);
     expect(f.sent).toEqual([]);
     expect(f.notes.join(String.fromCharCode(10))).toMatch(/try: apple/);
+  });
+
+  it('stops asking for a category that has run out of answers', async () => {
+    const f = partyIo(Array.from({ length: 30 }, () => PS({ myTurn: false })), {});
+    const guess = vi.fn(async () => [] as string[]);
+    f.io.guess = guess;
+    await playParty(f.io, true);
+    expect(guess).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failing request only a few times per category', async () => {
+    const f = partyIo(Array.from({ length: 30 }, () => PS({ myTurn: false })), {});
+    const guess = vi.fn(async (): Promise<string[]> => {
+      throw new Error('network');
+    });
+    f.io.guess = guess;
+    await playParty(f.io, true);
+    expect(guess).toHaveBeenCalledTimes(5);
+  });
+
+  it('when only suggesting, does not refill while it is not this player turn', async () => {
+    // Others keep saying the suggested answers; the queue drops below three every time.
+    const f = partyIo([PS({ myTurn: false }), PS({ myTurn: false, said: ['apple'] }), PS({ myTurn: false, said: ['apple', 'banana'] })], {});
+    const guess = vi.fn(async (_p: string, tried: { answer: string }[]) => ['apple', 'banana', 'kiwi'].filter((g) => !tried.some((t) => t.answer === g)));
+    f.io.guess = guess;
+    await playParty(f.io, false);
+    expect(guess).toHaveBeenCalledTimes(1);
   });
 });
 

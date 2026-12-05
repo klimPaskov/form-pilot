@@ -43,11 +43,21 @@ const CONCURRENCY = 3;
 const MAX_PASSES = 3;
 const MAX_PAGES = 40;
 
+/** Identifies a question within one page, so it is asked about at most once per run. */
+const questionKey = (frameId: number, q: Question): string =>
+  [frameId, q.kind, q.prompt, q.options?.map((o) => o.label).join('|') ?? '', q.rows?.map((r) => r.label).join('|') ?? ''].join('\n');
+
 export async function fillPage(driver: PageDriver, ask: Ask, ctl: RunControl, report: RunReport): Promise<void> {
+  // Questions already sent to Claude on this page. A custom widget may still look unanswered after
+  // a fill that worked; asking about it again would only pay for the same answer twice.
+  const asked = new Set<string>();
   // Answering can reveal follow-up questions, so look again until a pass fills nothing new.
   for (let pass = 0; pass < MAX_PASSES && !ctl.cancelled(); pass++) {
-    const tasks = (await driver.list()).flatMap((f) => f.questions.map((q, index) => ({ frameId: f.frameId, index, q })));
+    const tasks = (await driver.list())
+      .flatMap((f) => f.questions.map((q, index) => ({ frameId: f.frameId, index, q })))
+      .filter((t) => !asked.has(questionKey(t.frameId, t.q)));
     if (!tasks.length) return;
+    for (const t of tasks) asked.add(questionKey(t.frameId, t.q));
     const before = report.filled;
     let done = 0;
 

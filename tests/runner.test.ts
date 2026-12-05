@@ -102,6 +102,39 @@ describe('fill page', () => {
   });
 });
 
+describe('fill page - asking once', () => {
+  it('does not ask again about a question that still looks unanswered after a fill that worked', async () => {
+    // A custom widget: the fill reports success but the page cannot tell it is answered, and a
+    // follow-up question appears after the first fill (so a second pass runs).
+    document.body.innerHTML = '<form><div><label for="a">Question A</label><input id="a" type="text"></div></form>';
+    let listed: Detected[] = [];
+    let revealed = false;
+    const driver: PageDriver = {
+      list: async () => {
+        listed = detectAll(document, undefined).filter((d) => !isAnswered(d));
+        return [{ frameId: 0, questions: listed.map((d) => d.question) }];
+      },
+      images: async () => [],
+      applyAt: async () => {
+        if (!revealed) {
+          revealed = true;
+          document.querySelector('form')!.insertAdjacentHTML('beforeend', '<div><label for="b">Question B</label><input id="b" type="text"></div>');
+        }
+        return { ok: true, message: 'Filled' };
+      },
+      skipAt: async () => {},
+      next: async () => false,
+      signature: async () => '',
+      settle: async () => {},
+    };
+    const asked = vi.fn(ask);
+    const report = newReport();
+    await fillPage(driver, asked, ctl(), report);
+    expect(asked.mock.calls.map(([q]) => q.prompt)).toEqual(['Question A', 'Question B']);
+    expect(report.filled).toBe(2);
+  });
+});
+
 describe('fill form', () => {
   it('fills every page, presses next, and never submits', async () => {
     const site = fakeSite(PAGES);

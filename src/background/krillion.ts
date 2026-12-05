@@ -67,7 +67,8 @@ export async function playKrillion(io: KrIo, send: boolean): Promise<KrResult | 
   const done = tried.find((t) => t.result === 'accepted');
   if (done) return { state: 'ok', text: `Already landed "${done.answer}" on this prompt` };
 
-  let queue = await io.guess(prompt, tried, FIRST);
+  // Auto Fill only types one guess and lists four more: asking for more would be paid for and unused.
+  let queue = await io.guess(prompt, tried, send ? FIRST : 5);
   if (io.cancelled()) return { state: 'error', text: 'Stopped' };
   if (!queue.length) return { state: 'error', text: 'Claude had no guess for this prompt' };
 
