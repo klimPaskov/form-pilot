@@ -14,7 +14,16 @@ const out = arg('--out') ?? 'dist';
 // Optional private key baked into the build so the extension works with zero setup.
 const local = fs.existsSync('config.local.json') ? JSON.parse(fs.readFileSync('config.local.json', 'utf8').replace(/^﻿/, '')) : {};
 const noKey = process.argv.includes('--no-key') || out !== 'dist';
-const apiKey = !noKey && typeof local.apiKey === 'string' && !local.apiKey.endsWith('...') ? local.apiKey : '';
+// "apiKey" is Claude's; "keys" holds any service's, by its id in src/shared/apis.ts; "api" is the one used by default.
+const baked = { keys: {} };
+if (!noKey) {
+  for (const [id, value] of Object.entries({ anthropic: local.apiKey, ...local.keys })) {
+    const key = typeof value === 'string' && value.startsWith('env:') ? process.env[value.slice(4)] : value; // "env:NAME" reads an environment variable
+    if (typeof key === 'string' && key && !key.endsWith('...')) baked.keys[id] = key;
+  }
+  if (local.api) baked.api = local.api;
+}
+const bakedIds = Object.keys(baked.keys).join(', ');
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -23,7 +32,7 @@ const common = {
   bundle: true,
   minify: true,
   target: 'chrome120',
-  define: { __BAKED_KEY__: JSON.stringify(apiKey) },
+  define: { __BAKED__: JSON.stringify(baked) },
   logLevel: 'warning',
 };
 await build({ ...common, entryPoints: ['src/background/index.ts'], outfile: `${out}/background.js`, format: 'esm' });
@@ -38,7 +47,7 @@ for (const [entry, file] of [
 }
 for (const f of ['manifest.json', 'popup/popup.html', 'options/options.html']) fs.copyFileSync(`src/${f}`, `${out}/${f.split('/').pop()}`);
 
-console.log(`${out}: ${apiKey ? 'API key baked in from config.local.json' : 'no API key inside'}`);
+console.log(`${out}: ${bakedIds ? `API key baked in from config.local.json (${bakedIds})` : 'no API key inside'}`);
 if (process.argv.includes('--zip') && out === 'dist') {
   fs.rmSync('form-pilot.zip', { force: true });
   // Windows' built-in bsdtar writes a real zip for a .zip name (GNU tar on PATH would not).

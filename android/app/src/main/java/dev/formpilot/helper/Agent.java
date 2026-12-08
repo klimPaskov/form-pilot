@@ -594,15 +594,15 @@ final class Agent {
                 break;
             }
             report.steps = step;
-            StringBuilder user = new StringBuilder("Phone screen: ").append(title()).append("\n\n")
-                    .append(jpeg != null ? "The screenshot is " : "No screenshot this time; the screen is ")
-                    .append(Math.round(screenW * scale)).append('x').append(Math.round(screenH * scale)).append(" pixels.\n\nOutline:\n").append(outline());
+            String seen = "The screenshot is ", unseen = "No screenshot this time; the screen is ";
+            String head = "Phone screen: " + title() + "\n\n";
+            StringBuilder user = new StringBuilder().append(Math.round(screenW * scale)).append('x').append(Math.round(screenH * scale)).append(" pixels.\n\nOutline:\n").append(outline());
             if (hint != null) user.append("\nAlready worked out: ").append(hint).append('\n');
             if (!history.isEmpty()) {
                 user.append("\nYour earlier actions in this run:\n");
                 for (int i = 0; i < history.size(); i++) user.append(i + 1).append(". ").append(history.get(i)).append('\n');
             }
-            JSONObject plan = claude.plan(SYSTEM, SCHEMA, user.toString(), jpeg);
+            JSONObject plan = claude.plan(SYSTEM, SCHEMA, head + (jpeg != null ? seen : unseen) + user, head + unseen + user, jpeg);
             java.util.Set<Integer> knownRefs = new java.util.HashSet<>();
             Map<String, Integer> knownKeys = new HashMap<>();
             for (Node n : nodes) {

@@ -1,6 +1,6 @@
 # Form Pilot
 
-Answers form, quiz and exercise questions with Claude. It reads what is on the screen, works out the
+Answers form, quiz and exercise questions with AI. It reads what is on the screen, works out the
 answer, and enters it — by ticking, typing, choosing, dragging, matching or ordering, whatever the
 page needs. It works one question at a time, or through a whole activity by itself:
 
@@ -16,7 +16,11 @@ signs out or leaves the activity.
 - **Desktop:** a Chrome extension, driven by keyboard shortcuts.
 - **Android:** a helper app that works on top of regular Chrome, driven by a floating dot.
 
-You need your own [Anthropic API key](https://console.anthropic.com/) with credit on the account.
+It works with any AI service; you need your own API key for one of them: Claude (Anthropic),
+DeepSeek, OpenAI, Gemini, OpenRouter, or any other service or local server that speaks the OpenAI or
+Anthropic request format. Pictures and exercises worked from the screenshot need a model that reads
+images (for DeepSeek: Flash). Web search works with Claude (on the
+computer) and DeepSeek Flash; the AI looks something up only when it needs to. DeepSeek Flash is the default.
 Nothing in the downloads contains a key.
 
 ## Two engines
@@ -24,7 +28,7 @@ Nothing in the downloads contains a key.
 | | Fast path | General mode |
 | --- | --- | --- |
 | For | Ordinary questions: options, checkboxes, text fields, dropdowns, grids | Anything else: drag and drop, matching, connecting, ordering, sorting into groups, custom buttons and dropdowns, rich text editors, pictures and canvases, exercises embedded from another site |
-| How | Recognises the question structure, asks Claude for the answer, fills it in | Describes the screen (text plus numbered elements and a screenshot), Claude plans actions, each action is carried out and checked, and the screen is read again until the task is done |
+| How | Recognises the question structure, asks the AI for the answer, fills it in | Describes the screen (text plus numbered elements and a screenshot), the AI plans actions, each action is carried out and checked, and the screen is read again until the task is done |
 | Speed | 2-5 seconds per question | 5-30 seconds per exercise |
 
 The general mode takes over automatically when the fast path finds nothing it recognises, or when
@@ -36,7 +40,7 @@ filling an answer in the ordinary way did not take. It can also be started direc
    and unzip it to a folder you will keep (Chrome runs the extension from that folder).
 2. Open `chrome://extensions` and switch on **Developer mode** (top right).
 3. Click **Load unpacked** and pick the unzipped folder.
-4. Click the Form Pilot icon and paste your API key into **API key**.
+4. Click the Form Pilot icon, choose your **AI service** and paste its key into **API key**.
 
 Nothing appears on pages and no settings page opens. On a managed computer where Developer mode is
 blocked by an administrator, the extension cannot be installed, and Form Pilot does not try to get
@@ -104,7 +108,7 @@ Chrome's debugging interface; while that happens Chrome shows a bar saying Form 
 the browser. It is released right afterwards. Switch it off in the popup ("Real input when needed")
 if you prefer.
 
-The popup (extension icon) has the settings: on/off, model, effort, indicator style, explanations,
+The popup (extension icon) has the settings: on/off, AI service, model, effort, indicator style, explanations,
 web search, screenshot fallback, general mode, real input, floating button, API key, the run mode
 with its controls, and a Run button for each shortcut. The **settings page** has all of these plus
 the settings for particular websites (Socrative auto mode): "All settings" in the last row of the
@@ -116,7 +120,7 @@ Chrome for Android cannot run extensions, so there is a separate helper app.
 
 1. Download `form-pilot-helper.apk` from the [latest release](https://github.com/klimPaskov/form-pilot/releases/latest)
    and install it (allow installs from your browser or file manager when asked).
-2. Open **Form Pilot** and paste your API key.
+2. Open **Form Pilot**, choose your AI service and paste its API key.
 3. Tap **Turn on in Accessibility settings**, find **Form Pilot** and switch it on. If the switch is
    greyed out, open the app's App info, tap the three dots and choose "Allow restricted settings".
 
@@ -157,7 +161,7 @@ time picker's typing mode), then pressing its Set button, which only closes the 
 
 ## Limits
 
-- Claude can be wrong. Amber means low confidence or unconfirmed: check those.
+- The AI can be wrong. Amber means low confidence or unconfirmed: check those.
 - The run modes (Auto Fill, Auto Fill & Submit) are on the computer only for now; the Android
   helper works as before (tap, hold, auto modes).
 - Auto Fill & Submit is meant for practice and test activities you are allowed to automate. It
@@ -180,13 +184,14 @@ npm install
 npm test                       # unit tests (jsdom)
 npm run e2e                    # the real extension in Chrome for Testing, against test-pages/lab
 npm run package:public         # dist/ + form-pilot.zip and form-pilot.crx, without an API key
-npm run package                # same, with the key from config.local.json baked in (private use only)
+npm run package                # same, with the keys from config.local.json baked in (private use only)
 ```
 
 Android helper (needs the Android SDK and Gradle 8.9 or later): `cd android && gradle assembleRelease`.
 `node tests/e2e/android.mjs` runs the same lab pages on an Android emulator (debug build).
 
-`config.local.json` (`{"apiKey": "sk-ant-..."}`) is git-ignored. A build with a baked-in key is
+`config.local.json` (see `config.local.example.json`) is git-ignored; a key written as `env:NAME` is
+read from that environment variable. A build with a baked-in key is
 readable by anyone who has the file, so keep it private and set a spend limit on the key.
 
 ## How it is organised
@@ -204,6 +209,6 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and the reasonin
 | Action executor | `src/content/act.ts` | Ladders of input methods per action, each checked against the page |
 | Question detection | `src/content/detect.ts` | Fast path: finds controls, groups them into questions |
 | Site adapters | `src/content/adapters/` | Per-site refinements (Google Forms, Socrative) |
-| AI reasoning | `src/ai/` | `Provider` interface, Claude implementation, prompts and JSON schemas |
+| AI reasoning | `src/ai/` | `Provider` interface, Anthropic and OpenAI-format implementations, prompts and JSON schemas |
 | Android helper | `android/` | Accessibility service: reader, general mode (`Agent.java`), gestures |
 | Tests | `tests/`, `test-pages/lab/` | Unit tests, exercise pages, browser and emulator end-to-end runners |

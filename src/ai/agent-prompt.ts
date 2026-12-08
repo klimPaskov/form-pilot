@@ -109,7 +109,7 @@ export function parsePlan(text: string): Plan {
     raw = JSON.parse(text);
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('Claude returned an unreadable plan');
+    if (!m) throw new Error('The AI returned an unreadable plan');
     raw = JSON.parse(m[0]);
   }
   const actions: Action[] = (Array.isArray(raw.actions) ? raw.actions : [])

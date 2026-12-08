@@ -71,9 +71,9 @@ export function parseGuesses(text: string, tried: Tried[]): string[] {
   try {
     list = (JSON.parse(text.slice(start, end + 1)) as { guesses?: unknown }).guesses;
   } catch {
-    throw new Error('Claude returned unreadable guesses');
+    throw new Error('The AI returned unreadable guesses');
   }
-  if (!Array.isArray(list)) throw new Error('Claude returned unreadable guesses');
+  if (!Array.isArray(list)) throw new Error('The AI returned unreadable guesses');
   const seen = new Set(tried.map((t) => norm(t.answer)));
   const out: string[] = [];
   for (const g of list) {

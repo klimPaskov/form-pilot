@@ -35,7 +35,7 @@ export async function playQuickBox(io: QbIo, send: boolean): Promise<QbResult | 
   if (!start) return null;
   if (!send) {
     const list = await io.guess(start.prompt, [], 5);
-    if (!list.length) return { state: 'error', text: 'Claude had no answer for this prompt' };
+    if (!list.length) return { state: 'error', text: 'The AI had no answer for this prompt' };
     const ok = await io.type(list[0]);
     return ok
       ? { state: 'ok', text: `Typed "${list[0]}" - not sent.${list.length > 1 ? ` Alternatives: ${list.slice(1).join(', ')}` : ''}` }

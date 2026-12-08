@@ -1,3 +1,5 @@
 {
-  "apiKey": "sk-ant-..."
+  "api": "deepseek",
+  "apiKey": "sk-ant-...",
+  "keys": { "deepseek": "sk-..." }
 }

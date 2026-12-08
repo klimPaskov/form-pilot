@@ -1,9 +1,9 @@
 # Architecture
 
 Form Pilot has two engines. The **fast path** recognises ordinary questions (radio buttons, check
-boxes, text fields, dropdowns, grids), asks Claude for the answer as structured JSON, and fills it
+boxes, text fields, dropdowns, grids), asks the AI for the answer as structured JSON, and fills it
 in. It is cheap and quick, and it is what most forms need. The **general mode** handles everything
-else, without site-specific code: it looks at the screen, lets Claude decide on actions, carries them
+else, without site-specific code: it looks at the screen, lets the AI decide on actions, carries them
 out, checks whether they worked, and repeats. Both run in the Chrome extension and in the Android
 helper, which speak the same planner protocol.
 
@@ -97,6 +97,12 @@ dialog, are filled by operating that dialog through its standard view ids (`Pick
   amber with the form's words, instead of reporting success.
 - When the fast path's ordinary fill does not take (a custom widget), the general mode is started with
   the answer already worked out, so it only has to enter it.
+- The AI service is chosen in the settings (`src/shared/apis.ts`). Everything that is not Anthropic's
+  format goes through `src/ai/openai.ts`, which drops optional request fields a service rejects
+  (effort, structured output, pictures) and remembers what worked.
+- With DeepSeek Flash the AI can search the web (DeepSeek's own server-side tool). The request then
+  carries today's date, or the model takes recent events for the future and does not look them up. JSON
+  mode cannot be combined with search, so an unusable reply is asked again in JSON mode without it.
 - A bad API key, an unknown model or an empty account balance stops a run at once with a clear
   message; other failures are counted and the run continues.
 

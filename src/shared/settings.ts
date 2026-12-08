@@ -1,4 +1,5 @@
-import type { RunMode, Settings } from './types';
+import { apiInfo, cleanUrl, type ApiId } from './apis';
+import type { Profile, RunMode, Settings } from './types';
 
 export const MODE_NOTES: Record<RunMode, string> = {
   manual: 'Start works on what is on screen once (drag, match, sort, custom widgets). Nothing is submitted.',
@@ -6,19 +7,18 @@ export const MODE_NOTES: Record<RunMode, string> = {
   submit: 'For practice and test activities: answers, submits, checks the result and goes on to the end.',
 };
 
-// Replaced at build time with the key from config.local.json (empty if there is none).
-declare const __BAKED_KEY__: string;
-export const BAKED_KEY: string = typeof __BAKED_KEY__ !== 'undefined' ? __BAKED_KEY__ : '';
-
-export const MODELS: { id: string; label: string }[] = [
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 (default)' },
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (fastest)' },
-  { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-  { id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' },
-];
+// Replaced at build time with the keys from config.local.json (none in public builds).
+interface Baked {
+  api?: ApiId;
+  keys: Partial<Record<ApiId, string>>;
+}
+declare const __BAKED__: Baked;
+export const BAKED: Baked = typeof __BAKED__ !== 'undefined' ? __BAKED__ : { keys: {} };
 
 export const DEFAULTS: Settings = {
   enabled: true,
+  api: BAKED.api ?? 'deepseek',
+  profiles: {},
   apiKey: '',
   model: 'claude-sonnet-5-5',
   effort: 'medium',
@@ -35,15 +35,35 @@ export const DEFAULTS: Settings = {
   baseUrl: '',
 };
 
-/** Stored settings over defaults; an empty stored key falls back to the baked-in one. */
-export async function loadSettings(): Promise<Settings> {
-  const stored = (await chrome.storage.local.get('settings')).settings as Partial<Settings> | undefined;
+/** Stored settings over defaults, with the key, model and address of the chosen service filled in. */
+export function resolveSettings(stored: Partial<Settings> = {}): Settings {
   const s = { ...DEFAULTS, ...stored };
-  if (!s.apiKey) s.apiKey = BAKED_KEY;
+  // No service chosen yet: whoever already has a Claude key stays with Claude.
+  const claudeOnly = stored.apiKey || (BAKED.keys.anthropic && !BAKED.keys.deepseek);
+  if (!stored.api && !BAKED.api && claudeOnly) s.api = 'anthropic';
+  const info = apiInfo(s.api);
+  s.api = info.id;
+  // Before other services were supported, Claude's key and model were stored at the top level.
+  const p: Profile = { ...(info.id === 'anthropic' && { apiKey: stored.apiKey, model: stored.model, baseUrl: stored.baseUrl }), ...s.profiles[info.id] };
+  s.apiKey = p.apiKey || BAKED.keys[info.id] || '';
+  s.model = p.model || info.models[0]?.id || '';
+  s.baseUrl = cleanUrl(p.baseUrl || info.baseUrl);
   return s;
 }
 
+const readStored = async (): Promise<Partial<Settings>> => ((await chrome.storage.local.get('settings')).settings ?? {}) as Partial<Settings>;
+
+export async function loadSettings(): Promise<Settings> {
+  return resolveSettings(await readStored());
+}
+
+/** Saves the key, model or address of one service. */
+export async function saveProfile(api: ApiId, patch: Profile): Promise<void> {
+  const { profiles } = await readStored();
+  await saveSettings({ profiles: { ...profiles, [api]: { ...profiles?.[api], ...patch } } });
+}
+
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
-  const stored = (await chrome.storage.local.get('settings')).settings as Partial<Settings> | undefined;
+  const stored = await readStored();
   await chrome.storage.local.set({ settings: { ...stored, ...patch } });
 }

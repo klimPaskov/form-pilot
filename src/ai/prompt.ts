@@ -66,6 +66,10 @@ export function answerSchema(kind: Kind, explain: boolean): Record<string, unkno
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
 }
 
+/** For services that cannot enforce a schema: the same schema, as an instruction. */
+export const schemaNote = (schema: unknown): string =>
+  `\n\nReply with one JSON object and nothing else - no prose, no code fence. It must match this JSON schema:\n${JSON.stringify(schema)}`;
+
 /** Parses the model's JSON reply defensively: structured outputs should make this trivial, but a
  * model without that feature may wrap the object in prose. */
 export function parseAnswer(text: string): Answer {
@@ -74,7 +78,7 @@ export function parseAnswer(text: string): Answer {
     raw = JSON.parse(text);
   } catch {
     const m = text.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error('Claude returned an unreadable answer');
+    if (!m) throw new Error('The AI returned an unreadable answer');
     raw = JSON.parse(m[0]);
   }
   const conf = raw.confidence;

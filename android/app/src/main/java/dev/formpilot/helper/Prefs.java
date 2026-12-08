@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 
 /** Settings, stored privately on the device. */
 final class Prefs {
-    static final String[] MODELS = {"claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"};
     static final String[] EFFORTS = {"low", "medium", "high"};
 
     private final SharedPreferences sp;
@@ -14,12 +13,30 @@ final class Prefs {
         sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE);
     }
 
+    /** The AI service in use; each one has its own key, model and address. */
+    Api api() {
+        // Not chosen yet: DeepSeek, unless there is a Claude key from before other services existed.
+        return Api.of(sp.getString("api", sp.getString("apiKey", "").isEmpty() ? Api.DEEPSEEK.id : Api.ANTHROPIC.id));
+    }
+
+    /** Where a service's value is stored. Claude's names predate the others. */
+    static String name(Api api, String what) {
+        return api == Api.ANTHROPIC ? what : what + "." + api.id;
+    }
+
     String apiKey() {
-        return sp.getString("apiKey", "").trim();
+        return sp.getString(name(api(), "apiKey"), "").trim();
+    }
+
+    /** Whether there is a key, or none is needed. */
+    boolean ready() {
+        return api().custom || !apiKey().isEmpty();
     }
 
     String model() {
-        return sp.getString("model", MODELS[0]);
+        Api api = api();
+        String model = sp.getString(name(api, "model"), "").trim();
+        return model.isEmpty() && api.models.length > 0 ? api.models[0] : model;
     }
 
     String effort() {
@@ -36,6 +53,11 @@ final class Prefs {
         return sp.getBoolean("autoForms", false);
     }
 
+    /** Let the AI look things up on the web (DeepSeek Flash). */
+    boolean webSearch() {
+        return sp.getBoolean("webSearch", true);
+    }
+
     /** Whether the floating dot is shown. */
     boolean showDot() {
         return sp.getBoolean("showDot", true);
@@ -50,9 +72,11 @@ final class Prefs {
         return sp.getBoolean("agent", true);
     }
 
-    /** Alternative API endpoint, set only by the automated tests of debug builds. */
+    /** API address; for Claude, set only by the automated tests of debug builds. */
     String baseUrl() {
-        return sp.getString("baseUrl", "");
+        Api api = api();
+        String url = sp.getString(name(api, "baseUrl"), "").trim().replaceAll("/+$", "").replaceAll("/chat/completions$|/v1/messages$", "");
+        return url.isEmpty() ? api.baseUrl : url;
     }
 
     void set(String key, boolean value) {

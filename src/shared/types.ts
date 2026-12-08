@@ -1,3 +1,5 @@
+import type { ApiId } from './apis';
+
 // Types shared by the page-side modules (content script) and the background worker.
 
 export type Kind = 'single' | 'multi' | 'text' | 'longtext' | 'dropdown' | 'blanks' | 'matching';
@@ -71,8 +73,18 @@ export type IndicatorMode = 'off' | 'minimal' | 'full';
 export type RunMode = 'manual' | 'fill' | 'submit';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
+/** What is remembered per AI service. */
+export interface Profile {
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+}
+
 export interface Settings {
   enabled: boolean;
+  /** The AI service in use. apiKey, model and baseUrl below are the ones for this service. */
+  api: ApiId;
+  profiles: Partial<Record<ApiId, Profile>>;
   apiKey: string;
   model: string;
   effort: Effort;
@@ -96,6 +108,6 @@ export interface Settings {
   agent: boolean;
   /** Real browser input (chrome.debugger) when a page ignores script-made events. */
   trustedInput: 'auto' | 'off';
-  /** Alternative API endpoint (a proxy, or the mock used by the automated tests). Empty = Anthropic. */
+  /** API address of the service. Empty = Anthropic's own. */
   baseUrl: string;
 }

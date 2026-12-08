@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace "dev.formpilot.helper"
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "dev.formpilot.helper"
         minSdk 26
-        targetSdk 35
-        versionCode 11
-        versionName "0.8.1"
+        targetSdk 36
+        versionCode 13
+        versionName "0.10.0"
     }
 
     buildTypes {

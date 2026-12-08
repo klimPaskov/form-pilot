@@ -17,14 +17,16 @@
       h2 { font-size: 15px; margin: 28px 0 6px; }
       p { margin: 0 0 12px; color: var(--muted); }
       .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); }
+      .row[hidden] { display: none; }
+      .row > .stack { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
       .row > label { flex: 1; min-width: 0; }
       small { display: block; color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 1px; }
 
       /* One look for every control: same height, border and corners. */
-      select, input[type='password'], input[type='number'], button {
+      select, input[type='password'], input[type='url'], input[type='text'], input[type='number'], button {
         height: 30px; font: inherit; color: inherit; border: 1px solid var(--edge); border-radius: 6px;
       }
-      select, input[type='password'] { width: 200px; padding: 0 8px; background: var(--field); }
+      select, input[type='password'], input[type='url'], input[type='text'] { width: 200px; padding: 0 8px; background: var(--field); }
       input[type='number'] { width: 70px; padding: 0 8px; background: var(--field); text-align: center; }
       input[type='checkbox'] { width: 17px; height: 17px; margin: 0; flex: none; cursor: pointer; }
       select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -55,8 +57,20 @@
       <input type="number" id="retries" min="0" max="10" />
     </div>
 
-    <h2>Claude</h2>
-    <div class="row"><label for="model">Model</label><select id="model"></select></div>
+    <h2>AI</h2>
+    <div class="row"><label for="api">AI service</label><select id="api"></select></div>
+    <div class="row" id="urlRow" hidden>
+      <label for="baseUrl">API address</label>
+      <input type="url" id="baseUrl" placeholder="https://.../v1" autocomplete="off" />
+    </div>
+    <div class="row">
+      <label for="apiKey">API key <small id="keyNote"></small></label>
+      <input type="password" id="apiKey" autocomplete="off" />
+    </div>
+    <div class="row">
+      <label for="model">Model</label>
+      <span class="stack"><select id="model"></select><input type="text" id="modelOther" placeholder="model name" aria-label="Model name" autocomplete="off" hidden /></span>
+    </div>
     <div class="row">
       <label for="effort">Effort <small>Lower is faster</small></label>
       <select id="effort">
@@ -64,11 +78,7 @@
       </select>
     </div>
     <div class="row"><label for="explain">Show a short explanation</label><input type="checkbox" id="explain" /></div>
-    <div class="row"><label for="webSearch">Let Claude search the web</label><input type="checkbox" id="webSearch" /></div>
-    <div class="row">
-      <label for="apiKey">API key <small id="keyNote"></small></label>
-      <input type="password" id="apiKey" autocomplete="off" />
-    </div>
+    <div class="row" id="webRow"><label for="webSearch">Search the web when needed</label><input type="checkbox" id="webSearch" /></div>
 
     <h2>Pages</h2>
     <div class="row">

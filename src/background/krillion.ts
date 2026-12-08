@@ -70,7 +70,7 @@ export async function playKrillion(io: KrIo, send: boolean): Promise<KrResult | 
   // Auto Fill only types one guess and lists four more: asking for more would be paid for and unused.
   let queue = await io.guess(prompt, tried, send ? FIRST : 5);
   if (io.cancelled()) return { state: 'error', text: 'Stopped' };
-  if (!queue.length) return { state: 'error', text: 'Claude had no guess for this prompt' };
+  if (!queue.length) return { state: 'error', text: 'The AI had no guess for this prompt' };
 
   if (!send) {
     if (!(await untilAnswering(io, 6000))) return { state: 'error', text: 'The answer box did not open' };

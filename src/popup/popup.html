@@ -19,15 +19,17 @@
       header { padding-bottom: 10px; }
       header label { display: flex; align-items: center; gap: 6px; flex: none; }
       .row { min-height: 40px; padding: 6px 0; border-top: 1px solid var(--line); }
+      .row[hidden] { display: none; }
+      .row > .stack { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
       .row > label { flex: 1; min-width: 0; }
       .row > span { display: flex; align-items: center; gap: 6px; }
       small { display: block; color: var(--muted); font-size: 11px; line-height: 1.3; margin-top: 1px; }
 
       /* One look for every control: same height, border and corners. */
-      select, input[type='password'], input[type='number'], button {
+      select, input[type='password'], input[type='url'], input[type='text'], input[type='number'], button {
         height: 28px; font: inherit; color: inherit; border: 1px solid var(--edge); border-radius: 6px;
       }
-      select, input[type='password'] { width: 150px; padding: 0 6px; background: var(--field); }
+      select, input[type='password'], input[type='url'], input[type='text'] { width: 150px; padding: 0 6px; background: var(--field); }
       input[type='number'] { width: 60px; padding: 0 6px; background: var(--field); text-align: center; }
       input[type='checkbox'] { width: 16px; height: 16px; margin: 0; flex: none; cursor: pointer; }
       select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -89,9 +91,18 @@
       <label for="retries">Retries per screen <small>Auto Fill &amp; Submit: other ways tried before giving up</small></label>
       <input type="number" id="retries" min="0" max="10" />
     </div>
+    <div class="row"><label for="api">AI service</label><select id="api"></select></div>
+    <div class="row" id="urlRow" hidden>
+      <label for="baseUrl">API address</label>
+      <input type="url" id="baseUrl" placeholder="https://.../v1" autocomplete="off" />
+    </div>
+    <div class="row">
+      <label for="apiKey">API key <small id="keyNote"></small></label>
+      <input type="password" id="apiKey" autocomplete="off" />
+    </div>
     <div class="row">
       <label for="model">Model</label>
-      <select id="model"></select>
+      <span class="stack"><select id="model"></select><input type="text" id="modelOther" placeholder="model name" aria-label="Model name" autocomplete="off" hidden /></span>
     </div>
     <div class="row">
       <label for="effort">Effort <small>Lower is faster</small></label>
@@ -108,7 +119,7 @@
       </select>
     </div>
     <div class="row"><label for="explain">Show a short explanation</label><input type="checkbox" id="explain" /></div>
-    <div class="row"><label for="webSearch">Let Claude search the web</label><input type="checkbox" id="webSearch" /></div>
+    <div class="row" id="webRow"><label for="webSearch">Search the web when needed</label><input type="checkbox" id="webSearch" /></div>
     <div class="row">
       <label for="visionFallback">Screenshot fallback <small>When no form fields are found</small></label>
       <input type="checkbox" id="visionFallback" />
@@ -124,10 +135,6 @@
     <div class="row">
       <label for="touchButton">Floating button <small>For phones: tap instead of a shortcut</small></label>
       <input type="checkbox" id="touchButton" />
-    </div>
-    <div class="row">
-      <label for="apiKey">API key <small id="keyNote"></small></label>
-      <input type="password" id="apiKey" autocomplete="off" />
     </div>
     <div class="row">
       <label>All settings <small>Including Socrative and krillion.io</small></label>

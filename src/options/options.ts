@@ -1,12 +1,13 @@
 // Settings page (chrome://extensions > Form Pilot > Extension options, or the popup's
 // "All settings" row): every setting, including the ones that only matter on particular websites.
 
-import { BAKED_KEY, DEFAULTS, MODE_NOTES, MODELS, saveSettings } from '../shared/settings';
+import { initApi } from '../shared/api-ui';
+import { DEFAULTS, MODE_NOTES, saveSettings } from '../shared/settings';
 import type { RunMode, Settings } from '../shared/types';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const CHECKS = ['enabled', 'explain', 'webSearch', 'visionFallback', 'touchButton', 'agent', 'autoSocrative'] as const;
-const SELECTS = ['model', 'effort', 'indicator', 'runMode'] as const;
+const SELECTS = ['effort', 'indicator', 'runMode'] as const;
 
 async function init(): Promise<void> {
   const stored = ((await chrome.storage.local.get('settings')).settings ?? {}) as Partial<Settings>;
@@ -20,10 +21,6 @@ async function init(): Promise<void> {
     clearTimeout(timer);
     timer = setTimeout(() => (saved.textContent = ''), 1500);
   };
-
-  const model = $<HTMLSelectElement>('model');
-  const models = MODELS.some((m) => m.id === s.model) ? MODELS : [...MODELS, { id: s.model, label: s.model }];
-  for (const m of models) model.add(new Option(m.label, m.id));
 
   for (const id of CHECKS) {
     const el = $<HTMLInputElement>(id);
@@ -53,11 +50,7 @@ async function init(): Promise<void> {
   trusted.checked = s.trustedInput !== 'off';
   trusted.addEventListener('change', () => void save({ trustedInput: trusted.checked ? 'auto' : 'off' }));
 
-  const key = $<HTMLInputElement>('apiKey');
-  key.value = stored.apiKey ?? '';
-  key.placeholder = BAKED_KEY ? 'built-in key' : 'sk-ant-...';
-  $('keyNote').textContent = BAKED_KEY ? 'Leave empty to use the built-in key' : 'Stored only in this browser';
-  key.addEventListener('change', () => void save({ apiKey: key.value.trim() }));
+  void initApi(() => void save({}));
 
   // Chrome leaves a shortcut empty when its key is taken or refused; point that out.
   let missing = false;

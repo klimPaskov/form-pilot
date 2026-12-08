@@ -53,25 +53,19 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(10);
         card.addView(statusButton, lp);
 
-        // ---- Claude ----
-        section("Claude");
-        label("Anthropic API key");
-        EditText key = new EditText(this);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        key.setHint("sk-ant-...");
-        key.setText(prefs.apiKey());
-        // Keep the key masked. (setSingleLine() would silently replace the password masking.)
-        key.setMaxLines(1);
-        key.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
-        key.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { prefs.set("apiKey", s.toString()); }
-        });
-        content.addView(key);
-        note("Stored only on this phone.");
-        label("Model");
-        content.addView(spinner(Prefs.MODELS, prefs.model(), value -> prefs.set("model", value)));
+        // ---- AI ----
+        section("AI");
+        label("Service");
+        final String[] labels = new String[Api.values().length];
+        for (int i = 0; i < labels.length; i++) labels[i] = Api.values()[i].label;
+        final LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        content.addView(spinner(labels, prefs.api().label, value -> {
+            for (Api a : Api.values()) if (a.label.equals(value)) prefs.set("api", a.id);
+            apiFields(fields);
+        }));
+        content.addView(fields);
+        apiFields(fields);
         label("Effort");
         content.addView(spinner(Prefs.EFFORTS, prefs.effort(), value -> prefs.set("effort", value)));
         note("Lower effort answers faster; higher thinks longer on hard questions.");
@@ -107,8 +101,8 @@ public class MainActivity extends Activity {
         section("What it does and does not do");
         note("Form Pilot never presses Submit. In whole-form mode the only page button it presses is Next.\n\n"
                 + "It reads the screen only when you use the dot, or on a site where an automatic mode is switched on. "
-                + "Only the question, its options and a screenshot of any picture in it are sent to the Anthropic API.\n\n"
-                + "Claude can be wrong: an amber dot means low confidence.");
+                + "Only the question, its options and a screenshot of any picture in it are sent to the AI service you chose.\n\n"
+                + "The AI can be wrong: an amber dot means low confidence.");
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -147,6 +141,55 @@ public class MainActivity extends Activity {
         list.putExtra(":settings:fragment_args_key", component);
         list.putExtra(":settings:show_fragment_args", args);
         startActivity(list);
+    }
+
+    /** Key, model and address of the chosen service. */
+    private void apiFields(LinearLayout fields) {
+        fields.removeAllViews();
+        final Api api = prefs.api();
+        if (api.custom) {
+            text(fields, "API address", 15, false);
+            EditText url = field(fields, "https://.../v1", prefs.baseUrl(), Prefs.name(api, "baseUrl"));
+            url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        }
+        text(fields, "API key", 15, false);
+        EditText key = field(fields, api.custom ? "empty if not needed" : "paste your key", prefs.apiKey(), Prefs.name(api, "apiKey"));
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Keep the key masked. (setSingleLine() would silently replace the password masking.)
+        key.setMaxLines(1);
+        key.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        TextView stored = text(fields, "Stored only on this phone.", 13, false);
+        stored.setAlpha(0.7f);
+        stored.setPadding(0, dp(4), 0, dp(10));
+        text(fields, "Model", 15, false);
+        EditText model = field(fields, "model name", prefs.model(), Prefs.name(api, "model"));
+        model.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // The known models, one tap each; any other name can be typed.
+        for (String name : api.models) {
+            Button pick = new Button(this);
+            pick.setText(name);
+            pick.setAllCaps(false);
+            pick.setOnClickListener(v -> model.setText(name));
+            fields.addView(pick);
+        }
+        if (api == Api.DEEPSEEK) {
+            toggle(fields, "Search the web when needed", "The AI looks up facts it is unsure of. Works with deepseek-flash.",
+                    prefs.webSearch(), on -> prefs.set("webSearch", on));
+        }
+    }
+
+    /** A text field that saves what is typed under `pref`. */
+    private EditText field(LinearLayout parent, String hint, String value, final String pref) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(value);
+        e.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { prefs.set(pref, s.toString()); }
+        });
+        parent.addView(e);
+        return e;
     }
 
     // ---- small view helpers ----------------------------------------------------------------------
@@ -201,6 +244,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggle(String title, String description, boolean on, final OnToggle onToggle) {
+        toggle(content, title, description, on, onToggle);
+    }
+
+    private void toggle(LinearLayout parent, String title, String description, boolean on, final OnToggle onToggle) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -216,7 +263,7 @@ public class MainActivity extends Activity {
         sw.setOnCheckedChangeListener((button, checked) -> onToggle.set(checked));
         row.addView(sw);
         row.setOnClickListener(v -> sw.toggle());
-        content.addView(row);
+        parent.addView(row);
     }
 
     private interface OnPick {

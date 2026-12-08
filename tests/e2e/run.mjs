@@ -2,7 +2,7 @@
 // against the lab pages in test-pages/lab.
 //
 //   node tests/e2e/run.mjs            scripted planner (tests/e2e/mock-claude.mjs): free, deterministic
-//   node tests/e2e/run.mjs --live     real Claude, with the key from config.local.json (costs API calls)
+//   node tests/e2e/run.mjs --live     the real AI service, with the key from config.local.json (costs API calls)
 //   node tests/e2e/run.mjs --only sortable,canvas     a subset
 //   HEADED=1 node tests/e2e/run.mjs   watch it happen
 //
@@ -75,7 +75,11 @@ function serveStatic(port) {
 execFileSync(process.execPath, ['build.mjs', '--out', EXT], { stdio: 'inherit' });
 const pages = await serveStatic(PAGES);
 const mock = live ? null : await startMock(MOCK, bridge);
-const apiKey = live ? JSON.parse(fs.readFileSync('config.local.json', 'utf8').replace(/^﻿/, '')).apiKey : 'test-key';
+// --live: the service and key from config.local.json.
+const local = live ? JSON.parse(fs.readFileSync('config.local.json', 'utf8').replace(/^﻿/, '')) : {};
+const api = local.api ?? 'anthropic';
+const key = live ? (local.keys?.[api] ?? local.apiKey) : 'test-key';
+const apiKey = key.startsWith('env:') ? process.env[key.slice(4)] : key;
 
 const browser = await puppeteer.launch({
   headless: !process.env.HEADED,
@@ -89,7 +93,7 @@ try {
   const worker = await target.worker();
   await worker.evaluate(
     (settings) => chrome.storage.local.set({ settings }),
-    { apiKey, baseUrl: live ? '' : `http://127.0.0.1:${MOCK}`, webSearch: false, indicator: 'minimal', autoSocrative: false },
+    { api, profiles: { [api]: { apiKey, baseUrl: live ? '' : `http://127.0.0.1:${MOCK}` } }, webSearch: live, indicator: 'minimal', autoSocrative: false },
   );
 
   for (const c of CASES) {
@@ -144,5 +148,5 @@ try {
 fs.mkdirSync('.dev', { recursive: true });
 fs.writeFileSync(`.dev/e2e-${live ? 'live' : bridge ? 'bridge' : 'mock'}.json`, JSON.stringify(results, null, 1));
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length} of ${results.length} passed${live ? ' (real Claude)' : bridge ? ' (bridged planner)' : ' (scripted planner)'}`);
+console.log(`\n${results.length - failed.length} of ${results.length} passed${live ? ` (real ${api})` : bridge ? ' (bridged planner)' : ' (scripted planner)'}`);
 process.exit(failed.length ? 1 : 0);

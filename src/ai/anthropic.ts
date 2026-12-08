@@ -1,25 +1,27 @@
 // Claude provider, built on the official SDK (which supplies retries with backoff for 429/5xx and
 // connection errors, timeouts, and typed errors).
 
-import Anthropic from '@anthropic-ai/sdk';
+// The base client and the errors only: the full client would bring in every other API, 350 KB of it.
+import { APIConnectionError, APIConnectionTimeoutError, APIError, AuthenticationError, BadRequestError, BaseAnthropic, NotFoundError, PermissionDeniedError, RateLimitError } from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type { Settings } from '../shared/types';
 import { agentSystem, parsePlan, PLAN_SCHEMA, planText } from './agent-prompt';
 import { GUESS_SCHEMA, guessSystem, guessText, parseGuesses } from './guess-prompt';
-import { answerSchema, parseAnswer, SYSTEM, userText } from './prompt';
+import { answerSchema, parseAnswer, schemaNote, SYSTEM, userText } from './prompt';
 import { ProviderError, type ImageInput, type Provider } from './provider';
 
 type Content = Anthropic.ContentBlockParam[];
 
 function friendly(e: unknown): Error {
   if (e instanceof ProviderError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new ProviderError('Invalid API key', true);
-  if (e instanceof Anthropic.PermissionDeniedError) return new ProviderError('This API key cannot use that model', true);
-  if (e instanceof Anthropic.NotFoundError) return new ProviderError('Model not found - check the model setting', true);
-  if (e instanceof Anthropic.RateLimitError) return new ProviderError('Rate limited - try again in a moment');
-  if (e instanceof Anthropic.APIConnectionTimeoutError) return new ProviderError('Claude took too long to answer');
-  if (e instanceof Anthropic.APIConnectionError) return new ProviderError('Network error - could not reach Claude');
-  if (e instanceof Anthropic.APIError && /credit balance/i.test(e.message)) return new ProviderError('Your Anthropic account is out of credit - add credit in the Anthropic Console', true);
-  if (e instanceof Anthropic.APIError) return new ProviderError(`Claude API error ${e.status ?? ''}: ${e.message}`.slice(0, 200));
+  if (e instanceof AuthenticationError) return new ProviderError('Invalid API key', true);
+  if (e instanceof PermissionDeniedError) return new ProviderError('This API key cannot use that model', true);
+  if (e instanceof NotFoundError) return new ProviderError('Model not found - check the model setting', true);
+  if (e instanceof RateLimitError) return new ProviderError('Rate limited - try again in a moment');
+  if (e instanceof APIConnectionTimeoutError) return new ProviderError('The AI took too long to answer');
+  if (e instanceof APIConnectionError) return new ProviderError('Network error - could not reach the AI service');
+  if (e instanceof APIError && /credit balance/i.test(e.message)) return new ProviderError('Your Anthropic account is out of credit - add credit in the Anthropic Console', true);
+  if (e instanceof APIError) return new ProviderError(`API error ${e.status ?? ''}: ${e.message}`.slice(0, 200));
   return e instanceof Error ? e : new Error(String(e));
 }
 
@@ -31,57 +33,62 @@ const picture = (img: ImageInput): Content => [
 export function createAnthropicProvider(deps: { fetch?: typeof fetch; maxRetries?: number } = {}): Provider {
   /** One structured-output request; returns the reply text and whether optional features had to be dropped. */
   async function request(s: Settings, system: string, content: Content, schema: Record<string, unknown>, plainFirst: boolean): Promise<{ text: string; plain: boolean }> {
-    const client = new Anthropic({
-      apiKey: s.apiKey,
+    const foreign = s.api === 'custom-anthropic';
+    if (foreign && !/^https?:\/\//.test(s.baseUrl)) throw new ProviderError('Enter the API address in the Form Pilot settings', true);
+    const client = new BaseAnthropic({
+      apiKey: s.apiKey || 'none', // a local server may need no key
       dangerouslyAllowBrowser: true, // runs in the extension's own service worker, not in a web page
       maxRetries: deps.maxRetries ?? 2,
       timeout: 90_000,
       ...(s.baseUrl && { baseURL: s.baseUrl }),
       ...(deps.fetch && { fetch: deps.fetch }),
     });
+    // Other services with this request format rarely know the newer options: schema in the prompt instead.
     const base = {
       model: s.model,
       max_tokens: 8000,
-      system,
+      system: foreign ? system + schemaNote(schema) : system,
       // Thinking stays adaptive (the default); effort is the speed/quality dial.
-      output_config: { effort: s.effort, format: { type: 'json_schema' as const, schema } },
+      ...(!foreign && { output_config: { effort: s.effort, format: { type: 'json_schema' as const, schema } } }),
     };
 
-    const run = async (plain: boolean): Promise<Anthropic.Message | Anthropic.Beta.BetaMessage> => {
+    const run = async (plain: boolean): Promise<Anthropic.Message> => {
       const messages: Anthropic.MessageParam[] = [{ role: 'user', content }];
       for (let turn = 0; turn < 4; turn++) {
         const res = plain
-          ? await client.messages.create({ ...base, messages })
-          : await client.beta.messages.create({
-              ...base,
-              messages,
+          ? await client.post<Anthropic.Message>('/v1/messages', { body: { ...base, messages } })
+          : await client.post<Anthropic.Message>('/v1/messages?beta=true', {
               // If a safety classifier declines, the API re-runs the request on a fallback model.
-              betas: ['server-side-fallback-2026-07-01'],
-              fallbacks: 'default',
-              ...(s.webSearch && { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 2 }] }),
-            } as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming);
+              headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+              body: {
+                ...base,
+                messages,
+                fallbacks: 'default',
+                ...(s.webSearch && { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 2 }] }),
+              },
+            });
         // A server-side tool loop (web search) can pause; sending the turn back resumes it.
         if (res.stop_reason !== 'pause_turn') return res;
         messages.push({ role: 'assistant', content: res.content as Anthropic.ContentBlockParam[] });
       }
-      throw new ProviderError('Claude did not finish answering');
+      throw new ProviderError('The AI did not finish answering');
     };
 
-    let plain = plainFirst;
+    let plain = plainFirst || foreign;
     let res: Awaited<ReturnType<typeof run>>;
     try {
       try {
         res = await run(plain);
       } catch (e) {
         // Web search or the fallback beta may be unavailable for this key/model: retry once without them.
-        if (plain || !(e instanceof Anthropic.BadRequestError || e instanceof Anthropic.PermissionDeniedError)) throw e;
+        if (plain || !(e instanceof BadRequestError || e instanceof PermissionDeniedError)) throw e;
         plain = true;
         res = await run(true);
       }
     } catch (e) {
       throw friendly(e);
     }
-    if (res.stop_reason === 'refusal') throw new ProviderError('Claude declined to answer this question');
+    if (res.stop_reason === 'refusal') throw new ProviderError('The AI declined to answer this question');
     if (res.stop_reason === 'max_tokens') throw new ProviderError('The answer was cut off - try a lower effort setting');
     return { text: res.content.map((b) => (b.type === 'text' ? b.text : '')).join(''), plain };
   }

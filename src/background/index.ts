@@ -10,7 +10,8 @@
 // Only Auto Fill & Submit ever submits. Automatic runs can be paused, resumed and stopped from the
 // popup or the on-page indicator. Nothing runs between activations.
 
-import { createAnthropicProvider } from '../ai/anthropic';
+import { createProvider } from '../ai';
+import { apiInfo } from '../shared/apis';
 import type { PlanInput } from '../ai/agent-prompt';
 import { ProviderError, type ImageInput, type Provider } from '../ai/provider';
 import type { Look, PageApi } from '../content/index';
@@ -37,7 +38,7 @@ type Status = (state: StatusState, text?: string, force?: boolean) => void;
 const COMMANDS: Record<string, Mode> = { answer: 'one', 'answer-page': 'page', 'answer-form': 'form', 'answer-agent': 'auto' };
 const MODES = new Set<Mode>(['one', 'page', 'form', 'agent', 'auto']);
 
-const provider: Provider = createAnthropicProvider();
+const provider: Provider = createProvider();
 
 // ---- single-flight guard -----------------------------------------------------------------------------
 // One run at a time. A shortcut pressed during a run asks that run to stop (a single structured
@@ -254,7 +255,9 @@ async function run(mode: Mode, givenTab: chrome.tabs.Tab | undefined, quiet: boo
 
   try {
     await inject(tabId);
-    if (!settings.apiKey) return status('error', 'No API key set - open the Form Pilot popup');
+    const api = apiInfo(settings.api);
+    if (!settings.apiKey && !api.custom) return status('error', `No ${api.label} API key set - open the Form Pilot popup`);
+    if (!settings.model) return status('error', 'No AI model chosen - open the Form Pilot popup');
     if (mode === 'one') await answerOne(ctx);
     else if (mode === 'agent') await general(ctx);
     else if (mode === 'auto') {
@@ -761,7 +764,7 @@ async function pilot(ctx: Ctx): Promise<void> {
   status(state, pilotSummary(report), true);
 }
 
-// ---- Claude ------------------------------------------------------------------------------------------
+// ---- AI ----------------------------------------------------------------------------------------------
 
 async function collectImages(q: Question, windowId: number, topFrame: boolean): Promise<ImageInput[]> {
   const fetched = await Promise.all((q.images ?? []).map(fetchImage));
@@ -775,7 +778,7 @@ async function collectImages(q: Question, windowId: number, topFrame: boolean): 
 
 /** Remembers (for this browser session) that optional API features were rejected, to avoid a wasted call each time. */
 async function withPlain<T extends { plain: boolean }>(settings: Settings, call: (plain: boolean) => Promise<T>): Promise<T> {
-  const key = `plain:${settings.model}`;
+  const key = `plain:${settings.api}:${settings.model}`;
   const plain = !!(await chrome.storage.session.get(key))[key];
   try {
     const res = await call(plain);

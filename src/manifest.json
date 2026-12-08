@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Form Pilot",
-  "version": "0.9.1",
-  "description": "Answers forms, quizzes and exercises with Claude - one question at a time, or the whole activity on its own.",
+  "version": "0.10.0",
+  "description": "Answers forms, quizzes and exercises with AI - one question at a time, or the whole activity on its own.",
   "permissions": [
     "scripting",
     "storage",

@@ -248,7 +248,7 @@ public class PilotService extends AccessibilityService {
             return;
         }
         final Prefs prefs = new Prefs(this);
-        if (prefs.apiKey().isEmpty()) {
+        if (!prefs.ready()) {
             show(RED, "Open Form Pilot and enter your API key first");
             return;
         }
@@ -279,7 +279,7 @@ public class PilotService extends AccessibilityService {
      */
     private void autoAnswer() {
         Prefs prefs = new Prefs(this);
-        if (busy || prefs.apiKey().isEmpty()) return;
+        if (busy || !prefs.ready()) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         String address = address(root);
@@ -432,9 +432,20 @@ public class PilotService extends AccessibilityService {
         return sb.toString();
     }
 
-    private Claude claude(Prefs prefs) {
+    private Claude claude;
+    private String claudeId = "";
+
+    private synchronized Claude claude(Prefs prefs) {
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        return new Claude(prefs.apiKey(), prefs.model(), prefs.effort(), debug ? prefs.baseUrl() : null);
+        Api api = prefs.api();
+        String baseUrl = api == Api.ANTHROPIC && !debug ? "" : prefs.baseUrl();
+        // Kept while the settings stay the same: it holds the connection and what the service was found to support.
+        String id = String.join("|", api.id, prefs.apiKey(), prefs.model(), prefs.effort(), String.valueOf(prefs.webSearch()), baseUrl);
+        if (!id.equals(claudeId)) {
+            claude = new Claude(api, prefs.apiKey(), prefs.model(), prefs.effort(), prefs.webSearch(), baseUrl);
+            claudeId = id;
+        }
+        return claude;
     }
 
     /** General mode (see Agent): works on whatever is on screen, and reports what it did. */
